@@ -1,0 +1,127 @@
+"""Command-line entry point."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import __version__
+from .config import ConfigError, Settings
+from .questions import QuestionLoadError, load_questions
+from .workflow import AnalysisRequest, StepPending, Workflow
+
+app = typer.Typer(
+    name="thesischeck",
+    help="Public-company due diligence over SEC filings.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+console = Console()
+err = Console(stderr=True)
+
+
+def _fail(message: str) -> None:
+    err.print(f"[red]error[/red] {message}")
+    raise typer.Exit(1)
+
+
+@app.callback()
+def _root(
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Log each step.")] = False,
+) -> None:
+    logging.basicConfig(
+        level=logging.INFO if verbose else logging.WARNING,
+        format="%(levelname)-7s %(name)s: %(message)s",
+    )
+
+
+@app.command()
+def version() -> None:
+    """Print the version."""
+    console.print(f"thesischeck {__version__}")
+
+
+@app.command()
+def analyze(
+    ticker: Annotated[str, typer.Argument(help="Stock ticker, e.g. MSFT.")],
+    questions: Annotated[
+        Path | None, typer.Option("--questions", "-q", help="YAML question set.")
+    ] = None,
+    years: Annotated[int, typer.Option("--years", help="Years of history.")] = 5,
+    output: Annotated[Path | None, typer.Option("--output", "-o", help="Report path.")] = None,
+    model: Annotated[str | None, typer.Option("--model", help="Override the LLM model.")] = None,
+    refresh_cache: Annotated[
+        bool, typer.Option("--refresh-cache", help="Ignore cached SEC responses.")
+    ] = False,
+    plan_only: Annotated[bool, typer.Option("--plan", help="Show the pipeline and exit.")] = False,
+) -> None:
+    """Analyse a company against a set of investment questions."""
+    ticker = ticker.upper()
+
+    try:
+        settings = Settings.from_env()
+    except ConfigError as e:
+        _fail(str(e))
+
+    try:
+        qs = load_questions(questions)
+    except QuestionLoadError as e:
+        _fail(str(e))
+
+    request = AnalysisRequest(
+        ticker=ticker,
+        years=years,
+        questions_path=questions,
+        output_path=output,
+        model=model,
+        refresh_cache=refresh_cache,
+    )
+    wf = Workflow(request, settings, qs)
+
+    _print_header(request, qs, settings)
+    _print_plan(wf)
+
+    if plan_only:
+        return
+
+    try:
+        wf.run()
+    except StepPending as e:
+        err.print(f"\n[yellow]stopped[/yellow] {e}")
+        raise typer.Exit(2) from None
+
+
+def _print_header(request: AnalysisRequest, qs: list, settings: Settings) -> None:
+    src = request.questions_path or "questions/default.yaml (bundled)"
+    console.print(f"\n[bold]ThesisCheck[/bold] {request.ticker}  ·  {request.years}y")
+    console.print(f"[dim]questions:[/dim] {len(qs)} from {src}")
+    console.print(f"[dim]model:[/dim]     {request.model or settings.llm_model}")
+    console.print(f"[dim]cache:[/dim]     {settings.cache_dir}")
+    console.print()
+    for i, q in enumerate(qs, 1):
+        console.print(f"  [cyan]{i}.[/cyan] [bold]{q.id}[/bold]  {q.question}")
+
+
+def _print_plan(wf: Workflow) -> None:
+    table = Table(
+        title="\nPipeline (deterministic; the LLM does not control it)",
+        title_style="bold",
+        show_lines=False,
+    )
+    table.add_column("#", style="dim", width=3)
+    table.add_column("Step")
+    table.add_column("Detail", style="dim")
+    table.add_column("Status")
+    for i, (step, ready) in enumerate(wf.plan(), 1):
+        status = "[green]ready[/green]" if ready else f"[yellow]milestone {step.milestone}[/yellow]"
+        table.add_row(str(i), step.name, step.detail, status)
+    console.print(table)
+
+
+if __name__ == "__main__":
+    app()

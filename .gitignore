@@ -1,0 +1,21 @@
+__pycache__/
+*.py[oc]
+.venv/
+dist/
+build/
+*.egg-info
+
+# Local SEC response cache -- never commit; it is large and regenerable.
+.cache/
+
+# Generated analysis output
+reports/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# tool caches
+.pytest_cache/
+.ruff_cache/

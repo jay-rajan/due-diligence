@@ -1,0 +1,25 @@
+# The workflow is driven by this file. Nothing here is hardcoded in Python --
+# swap the file, get a different due-diligence process.
+questions:
+  - id: business
+    question: What does the company actually do and how does it make money?
+
+  - id: moat
+    question: What durable competitive advantages does the company appear to have?
+
+  - id: management
+    question: What are management's stated priorities?
+
+  - id: alignment
+    question: Are management's actions and capital allocation aligned with those priorities?
+
+  - id: financials
+    question: >-
+      How have revenue, operating margins, free cash flow, debt, and capital
+      expenditures changed over the last 5 years?
+
+  - id: risks
+    question: What are the most important risks, and which risks appear to have increased recently?
+
+  - id: thesis
+    question: What would have to go right for this investment thesis to work?
