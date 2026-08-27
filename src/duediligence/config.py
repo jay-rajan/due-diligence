@@ -18,19 +18,44 @@ class ConfigError(Exception):
     pass
 
 
-def _load_dotenv(path: Path = Path(".env")) -> None:
-    """Minimal .env support. Never overrides a variable already exported --
-    an explicit env var must beat a file on disk."""
-    if not path.is_file():
-        return
+USER_CONFIG = Path.home() / ".config" / "duediligence" / ".env"
+
+
+def dotenv_candidates(start: Path | None = None) -> list[Path]:
+    """Where to look for .env, nearest first.
+
+    A project .env, then any ancestor directory, then a per-user file. The
+    upward walk matters because this is a CLI you run from wherever the work
+    is, not only from the project root -- and SEC_USER_AGENT is a property of
+    *you*, not of a project, so ~/.config/duediligence/.env is its natural home.
+    """
+    here = (start or Path.cwd()).resolve()
+    paths = [here / ".env", *(parent / ".env" for parent in here.parents)]
+    paths.append(USER_CONFIG)
+    return paths
+
+
+def _apply_dotenv(path: Path) -> None:
     for line in path.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, _, v = line.partition("=")
         k, v = k.strip(), v.strip().strip("'\"")
+        # First writer wins: nearest file beats a further one, and a real
+        # environment variable beats every file.
         if k and v and k not in os.environ:
             os.environ[k] = v
+
+
+def _load_dotenv(start: Path | None = None) -> list[Path]:
+    """Load .env files, nearest first. Returns the ones actually read."""
+    loaded = []
+    for path in dotenv_candidates(start):
+        if path.is_file():
+            _apply_dotenv(path)
+            loaded.append(path)
+    return loaded
 
 
 @dataclass(frozen=True)
@@ -55,7 +80,9 @@ class Settings:
             raise ConfigError(
                 "SEC_USER_AGENT is not set. The SEC requires a descriptive "
                 "User-Agent on automated requests and blocks generic ones.\n"
-                "  export SEC_USER_AGENT='DueDiligence/0.1 (you@example.com)'"
+                "Set it in .env here, or in ~/.config/duediligence/.env to "
+                "apply everywhere:\n"
+                "  SEC_USER_AGENT=DueDiligence/0.1 (you@example.com)"
             )
         if "@" not in ua:
             raise ConfigError(

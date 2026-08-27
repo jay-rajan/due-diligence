@@ -67,11 +67,22 @@ uv sync
 cp .env.example .env     # then set SEC_USER_AGENT
 ```
 
-SEC requires a descriptive User-Agent on automated requests and blocks generic
-ones, so `SEC_USER_AGENT` is mandatory and validated at startup:
+SEC requires a descriptive User-Agent with a contact address on automated
+requests and blocks generic ones, so `SEC_USER_AGENT` is mandatory and validated
+at startup. **It is sent to SEC in the User-Agent header of every request.**
 
 ```
 SEC_USER_AGENT=DueDiligence/0.1 (you@example.com)
+```
+
+`.env` is discovered from the current directory upward, then from
+`~/.config/duediligence/.env`. Nearest file wins; an exported environment
+variable beats every file. Since the User-Agent identifies *you* rather than a
+project, the user-level file is usually where it belongs:
+
+```bash
+mkdir -p ~/.config/duediligence
+echo 'SEC_USER_AGENT=DueDiligence/0.1 (you@example.com)' > ~/.config/duediligence/.env
 ```
 
 The LLM is any OpenAI-compatible endpoint, configured by environment so no
