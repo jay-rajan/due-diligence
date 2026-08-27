@@ -22,10 +22,23 @@ build-backend = "hatchling.build"
 packages = ["src/duediligence"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.9"]
+dev = ["pytest>=8", "ruff>=0.9", "respx>=0.22"]
+
+# A uv workspace: the MCP server is a SEPARATE package with its own
+# dependencies, installed into the same dev venv for convenience. The app does
+# not depend on it -- it spawns its console script as a subprocess. That is the
+# whole point of MCP: a capability behind a process boundary, not an import.
+[tool.uv.workspace]
+members = ["mcp-servers/*"]
+
+[tool.uv.sources]
+duediligence-sec-mcp = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "mcp-servers/sec/tests"]
+# importlib mode: the app and the server each have a tests/test_config.py, and
+# the default import mode collides on the bare module name.
+addopts = "--import-mode=importlib"
 
 [tool.ruff]
 line-length = 100

@@ -54,8 +54,8 @@ numbers.
 | Milestone | Contents | State |
 |---|---|---|
 | 1 | structure, CLI, config, YAML questions, models, tests | done |
-| 2 | SEC client: CIK resolution, filings, cache, rate limiting | next |
-| 3 | MCP server + client, with JSON-RPC frame tracing | |
+| 2 | SEC client: CIK resolution, filings, cache, rate limiting | done |
+| 3 | MCP server + client, with JSON-RPC frame tracing | next |
 | 4 | XBRL company facts, normalised metrics | |
 | 5 | LLM question answering with evidence | |
 | 6 | Markdown report | |
@@ -93,6 +93,31 @@ DUEDILIGENCE_LLM_BASE_URL=https://openrouter.ai/api/v1
 DUEDILIGENCE_LLM_API_KEY=sk-or-v1-...
 DUEDILIGENCE_LLM_MODEL=qwen/qwen3-coder-30b-a3b-instruct
 ```
+
+## Layout
+
+```
+duediligence/
+├── src/duediligence/        the application: workflow, CLI, MCP client
+└── mcp-servers/sec/         a SEPARATE package and process
+    └── src/sec_mcp/         all SEC access lives here
+```
+
+The application does not import the SEC package. It gets SEC data by calling
+MCP tools on a subprocess. That is what makes the MCP layer load-bearing rather
+than decorative — and it is why the two packages each have their own
+`pyproject.toml`, their own dependencies and their own tests.
+
+The server ships a second entry point for humans:
+
+```bash
+sec-mcp-probe company MSFT
+sec-mcp-probe filings MSFT --form 10-K --years 5
+sec-mcp-probe fetch MSFT
+sec-mcp-probe cache
+```
+
+It exists so you can tell which side of the boundary a bug is on.
 
 ## Questions
 
