@@ -35,7 +35,9 @@ mcp = FastMCP(
 
 @mcp.tool()
 def find_company(
-    ticker_or_name: Annotated[str, Field(min_length=1, description="Ticker like MSFT, or a company name.")],
+    ticker_or_name: Annotated[
+        str, Field(min_length=1, description="Ticker like MSFT, or a company name.")
+    ],
 ) -> dict[str, Any]:
     """Resolve a ticker or company name to its SEC CIK and metadata.
 
@@ -79,7 +81,13 @@ def get_filing(
 @mcp.tool()
 def get_filing_toc(
     ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
-    accession_number: Annotated[str, Field(min_length=1, description="Accession number from list_filings, e.g. 0000950170-25-100235.")],
+    accession_number: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="Accession number from list_filings, e.g. 0000950170-25-100235.",
+        ),
+    ],
 ) -> dict[str, Any]:
     """List the filing's sections: an anchor and a human label for each.
 
@@ -95,8 +103,16 @@ def get_filing_toc(
 @mcp.tool()
 def get_filing_section(
     ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
-    accession_number: Annotated[str, Field(min_length=1, description="Accession number from list_filings, e.g. 0000950170-25-100235.")],
-    anchor: Annotated[str, Field(min_length=1, description="Anchor from get_filing_toc. Not a section name.")],
+    accession_number: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description="Accession number from list_filings, e.g. 0000950170-25-100235.",
+        ),
+    ],
+    anchor: Annotated[
+        str, Field(min_length=1, description="Anchor from get_filing_toc. Not a section name.")
+    ],
     max_tokens: Annotated[
         int, Field(ge=500, le=60_000, description="Hard cap; the text is truncated above it.")
     ] = 30_000,
@@ -111,3 +127,50 @@ def get_filing_section(
     sign the anchor was a structural one like "Part I" rather than a section.
     """
     return get_service().get_filing_section(ticker, accession_number, anchor, max_tokens)
+
+
+@mcp.tool()
+def get_company_facts(
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
+    years: Annotated[int, Field(ge=1, le=20, description="Years of history to check.")] = 5,
+) -> dict[str, Any]:
+    """List which financial metrics are available and for which fiscal years.
+
+    A CATALOGUE, not the data. SEC's raw Company Facts response is ~1.3M tokens;
+    this is a few hundred. Call it to see what exists, then call
+    get_metric_history for the two or three metrics you actually need.
+
+    Never ask for filing text to answer a numbers question -- Item 8 Financial
+    Statements is ~34,000 tokens of HTML tables saying what these tags say
+    exactly, in ~300.
+    """
+    return get_service().get_company_facts(ticker, years)
+
+
+@mcp.tool()
+def get_metric_history(
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
+    metric: Annotated[
+        str,
+        Field(
+            min_length=1,
+            description=(
+                "One of: revenue, operating_income, net_income, operating_cash_flow, "
+                "capex, free_cash_flow, research_and_development, cash, debt."
+            ),
+        ),
+    ],
+    years: Annotated[int, Field(ge=1, le=20, description="How many fiscal years.")] = 5,
+) -> dict[str, Any]:
+    """One normalised financial metric over time, from XBRL.
+
+    Each point carries the XBRL tag it came from, because companies change tags
+    (Microsoft's revenue moved from SalesRevenueNet to
+    RevenueFromContractWithCustomerExcludingAssessedTax at ASC 606) and use
+    different ones from each other. If a number looks wrong, the tag is the
+    first thing to check.
+
+    free_cash_flow is derived (operating_cash_flow - capex) and says so: it is
+    not a GAAP measure and has no tag.
+    """
+    return get_service().get_metric_history(ticker, metric, years)

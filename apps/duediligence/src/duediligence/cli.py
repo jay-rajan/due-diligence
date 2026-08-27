@@ -100,7 +100,7 @@ def analyze(
         return
 
     try:
-        with wf.mcp:                      # one MCP session for the whole run
+        with wf.mcp:  # one MCP session for the whole run
             wf.run()
     except StepPending as e:
         err.print(f"\n[yellow]stopped[/yellow] {e}")
@@ -123,6 +123,18 @@ def _report_progress(wf: Workflow) -> None:
     if st.tocs:
         total = sum(len(v) for v in st.tocs.values())
         console.print(f"[green]sections[/green] {total} across {len(st.tocs)} filings")
+    if st.financials:
+        fin = st.financials
+        ok = [s for s in fin.series if s.available]
+        console.print(
+            f"[green]metrics[/green]  {len(ok)}/{len(fin.series)} available, "
+            f"FY{fin.fiscal_years[0]}-FY{fin.fiscal_years[-1]}"
+            if fin.fiscal_years
+            else "[yellow]metrics[/yellow] none available"
+        )
+        for s in ok[:4]:
+            last = s.points[-1]
+            console.print(f"  {s.metric:24} FY{last.fiscal_year}  {last.value / 1e9:>8,.1f}B")
 
 
 def _print_header(request: AnalysisRequest, qs: list, settings: Settings) -> None:

@@ -78,6 +78,10 @@ Measured on real filings:
 | A whole 10-K — AAPL / MSFT / **JPM** | 51,681 / 92,824 / **294,303** |
 | One section (Item 1A Risk Factors) | 17,011 – 28,137 |
 | A filing's table of contents | **580 – 2,107** |
+| `get_metric_history("MSFT","revenue",5)` | **299** |
+
+`get_metric_history` is a **4,500x** reduction on the raw Company Facts payload,
+and the numbers are typed and tagged rather than parsed out of HTML tables.
 
 JPMorgan's 10-K exceeds a 262K context window **on its own**. So no tool returns
 a filing, and none returns Company Facts. `get_filing_toc` costs a rounding
@@ -156,6 +160,8 @@ for a deployed server, and nothing above the client changes.
 | `get_filing` | metadata and size — **never the body** |
 | `get_filing_toc` | anchors and labels, ~700–3,000 tokens |
 | `get_filing_section` | one section, with a hard token cap |
+| `get_company_facts` | a **catalogue** of available metrics — not the data |
+| `get_metric_history` | one metric over time, ~300 tokens |
 
 Every tool has a REST twin, and `servers/sec/tests/test_facade_parity.py` fails
 if one façade gains a capability the other lacks.
@@ -168,8 +174,8 @@ if one façade gains a capability the other lacks.
 | 2 | SEC client: CIK, filings, cache, rate limiting | done |
 | 3 | MCP server, REST façade, deployability | done |
 | 3 | MCP **client** in the app | done |
-| 4 | XBRL company facts, normalised metrics | next |
-| 5 | LLM question answering with evidence | |
+| 4 | XBRL company facts, normalised metrics | done |
+| 5 | LLM question answering with evidence | next |
 | 6 | Markdown report | |
 
 ## Tests

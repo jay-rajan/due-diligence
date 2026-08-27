@@ -90,6 +90,28 @@ def filing_section(request):
 
 @require_GET
 @_guard
+def company_facts(request):
+    """Mirrors the get_company_facts MCP tool."""
+    ticker = request.GET.get("ticker", "")
+    if not ticker:
+        return JsonResponse({"error": "ticker is required"}, status=400)
+    return JsonResponse(get_service().get_company_facts(ticker, int(request.GET.get("years", 5))))
+
+
+@require_GET
+@_guard
+def metric_history(request):
+    """Mirrors the get_metric_history MCP tool."""
+    ticker, metric = request.GET.get("ticker", ""), request.GET.get("metric", "")
+    if not (ticker and metric):
+        return JsonResponse({"error": "ticker and metric are required"}, status=400)
+    return JsonResponse(
+        get_service().get_metric_history(ticker, metric, int(request.GET.get("years", 5)))
+    )
+
+
+@require_GET
+@_guard
 def filings(request):
     ticker = request.GET.get("ticker", "")
     if not ticker:

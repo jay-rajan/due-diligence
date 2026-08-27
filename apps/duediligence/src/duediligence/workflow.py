@@ -25,7 +25,16 @@ from pathlib import Path
 
 from .config import Settings
 from .mcp import McpError, SecMcpClient
-from .models import AnalysisReport, Company, Filing, FinancialSnapshot, Question, QuestionResult
+from .models import (
+    AnalysisReport,
+    Company,
+    Filing,
+    FinancialSnapshot,
+    MetricPoint,
+    MetricSeries,
+    Question,
+    QuestionResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -108,9 +117,7 @@ class Workflow:
         self.questions = questions
         self.state = WorkflowState()
         # Injectable so tests can drive the workflow without a subprocess.
-        self.mcp = mcp or SecMcpClient(
-            endpoint=request.mcp_endpoint, trace=request.mcp_trace
-        )
+        self.mcp = mcp or SecMcpClient(endpoint=request.mcp_endpoint, trace=request.mcp_trace)
 
     # ── introspection ────────────────────────────────────────────────
     def implemented(self, step: Step) -> bool:
@@ -155,8 +162,7 @@ class Workflow:
         ]
         if not self.state.filings:
             raise McpError(
-                f"no 10-K filings for {self.request.ticker} in the last "
-                f"{self.request.years} years"
+                f"no 10-K filings for {self.request.ticker} in the last {self.request.years} years"
             )
 
     def _step_fetch_filings(self) -> None:
@@ -174,6 +180,54 @@ class Workflow:
                 accession_number=filing.accession_number,
             )
             self.state.tocs[filing.accession_number] = toc["sections"]
+
+    def _step_company_facts(self) -> None:
+        """Normalised financial metrics, via XBRL rather than filing text.
+
+        This is the capability boundary paying for itself. SEC's raw Company
+        Facts payload is ~1.3M tokens; asking for nine metrics costs ~300, and
+        the numbers are typed and tagged rather than parsed out of HTML tables.
+        Item 8 Financial Statements says the same thing in ~34,000 tokens of
+        prose, which is why no question should ever route there.
+        """
+        assert self.state.company is not None
+        ticker = self.state.company.ticker
+        cat = self.mcp.call("get_company_facts", ticker=ticker, years=self.request.years)
+
+        available = [m["metric"] for m in cat["metrics"] if m["available"]]
+        unavailable = {
+            m["metric"]: m["unavailable_reason"] for m in cat["metrics"] if not m["available"]
+        }
+
+        series_list: list[MetricSeries] = []
+        for metric in available:
+            data = self.mcp.call(
+                "get_metric_history", ticker=ticker, metric=metric, years=self.request.years
+            )
+            series_list.append(
+                MetricSeries(
+                    metric=metric,
+                    points=[
+                        MetricPoint(
+                            fiscal_year=p["fiscal_year"],
+                            fiscal_period="FY",
+                            value=p["value"],
+                            unit=p["unit"],
+                            tag=p["tag"],
+                            accession_number=p.get("accession_number"),
+                        )
+                        for p in data["points"]
+                    ],
+                )
+            )
+        # A metric we could not resolve is recorded, not dropped. The report
+        # should say "unavailable" rather than quietly omitting a row.
+        series_list += [
+            MetricSeries(metric=m, unavailable_reason=r) for m, r in unavailable.items()
+        ]
+
+        years = sorted({p.fiscal_year for s in series_list for p in s.points})
+        self.state.financials = FinancialSnapshot(fiscal_years=years, series=series_list)
 
     def run(self) -> AnalysisReport:
         for step in PIPELINE:

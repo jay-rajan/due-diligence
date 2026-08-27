@@ -23,6 +23,9 @@ from .filings import FilingIndex
 from .http import SecHttpClient
 from .sections import estimate_tokens, extract_toc, slice_section
 from .settings_sec import SecSettings
+from .xbrl import catalogue, latest_fiscal_year, series
+
+COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 
 
 @lru_cache(maxsize=1)
@@ -76,8 +79,7 @@ class SecService:
         # tells the caller nothing about what went wrong. Name the problem.
         if not (accession_number or "").strip():
             raise LookupError(
-                "accession_number is empty. Get one from list_filings, "
-                "e.g. 0000950170-25-100235."
+                "accession_number is empty. Get one from list_filings, e.g. 0000950170-25-100235."
             )
         ref = self.companies.find(ticker)
         matches = [
@@ -87,8 +89,7 @@ class SecService:
         ]
         if not matches:
             raise LookupError(
-                f"{accession_number!r} is not a filing for {ref.ticker}. "
-                f"Call list_filings first."
+                f"{accession_number!r} is not a filing for {ref.ticker}. Call list_filings first."
             )
         return ref, matches[0]
 
@@ -148,6 +149,32 @@ class SecService:
             "text": text,
         }
 
+    # ── XBRL facts ───────────────────────────────────────────────────
+    def _facts(self, cik: str) -> dict:
+        """The raw Company Facts payload. 4.9MB for Microsoft -- it stays on
+        this side of the boundary and is never returned to a caller."""
+        from .http import TTL_COMPANY_FACTS
+
+        url = COMPANY_FACTS_URL.format(cik=str(int(cik)).zfill(10))
+        return self.http.get_json(url, ttl=TTL_COMPANY_FACTS).get("facts", {}).get("us-gaap", {})
+
+    def get_company_facts(self, ticker: str, years: int = 5) -> dict[str, Any]:
+        """A CATALOGUE of what is available, not the facts themselves."""
+        ref = self.companies.find(ticker)
+        out = catalogue(self._facts(ref.cik), years)
+        out["company"] = {"cik": ref.cik, "ticker": ref.ticker, "name": ref.name}
+        return out
+
+    def get_metric_history(self, ticker: str, metric: str, years: int = 5) -> dict[str, Any]:
+        """One metric over time. Around ten numbers, not five megabytes."""
+        ref = self.companies.find(ticker)
+        facts = self._facts(ref.cik)
+        # Anchor to the company's latest fiscal year, or a metric whose tag was
+        # abandoned years ago returns stale data that looks current.
+        out = series(facts, metric, years, latest_fiscal_year(facts))
+        out["company"] = {"cik": ref.cik, "ticker": ref.ticker, "name": ref.name}
+        return out
+
     def get_filing(self, ticker: str, accession_number: str) -> dict[str, Any]:
         """Metadata plus size -- never the document body.
 
@@ -163,8 +190,7 @@ class SecService:
         ]
         if not matches:
             raise LookupError(
-                f"{accession_number!r} is not a filing for {ref.ticker}. "
-                f"Call list_filings first."
+                f"{accession_number!r} is not a filing for {ref.ticker}. Call list_filings first."
             )
         filing = matches[0]
         body = self.filings.document(ref.cik, filing)

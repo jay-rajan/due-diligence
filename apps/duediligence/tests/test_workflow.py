@@ -1,6 +1,5 @@
 """The pipeline is the contract: fixed, ordered, and not chosen by a model."""
 
-
 from duediligence.config import Settings
 from duediligence.models import Question
 from duediligence.workflow import PIPELINE, AnalysisRequest, Workflow
@@ -46,11 +45,11 @@ def test_run_stops_at_the_first_unimplemented_step():
     when milestone 4 lands it should fail and be moved on."""
     wf = make()
     pending = [s for s in PIPELINE if not wf.implemented(s)]
-    assert pending[0].key == "company_facts"
-    assert pending[0].milestone == 4
+    assert pending[0].key == "build_evidence"
+    assert pending[0].milestone == 5
 
 
 def test_implemented_steps_are_the_ones_milestones_1_to_3_delivered():
     wf = make()
     done = [s.key for s in PIPELINE if wf.implemented(s)]
-    assert done == ["resolve_company", "list_filings", "fetch_filings"]
+    assert done == ["resolve_company", "list_filings", "fetch_filings", "company_facts"]

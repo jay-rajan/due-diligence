@@ -162,7 +162,7 @@ class SecMcpClient:
         ready.wait(timeout=10)
 
         self._client = Client(self._transport())
-        self._submit(self._client.__aenter__())   # initialize handshake happens here
+        self._submit(self._client.__aenter__())  # initialize handshake happens here
 
     def _submit(self, coro):
         assert self._loop is not None

@@ -39,7 +39,7 @@ def imported_roots(path: Path) -> set[str]:
         if isinstance(node, ast.Import):
             roots.update(a.name.split(".")[0] for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            roots.add(node.module.split(".")[0])     # absolute imports only
+            roots.add(node.module.split(".")[0])  # absolute imports only
     return roots
 
 

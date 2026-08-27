@@ -15,15 +15,30 @@ from duediligence.workflow import AnalysisRequest, Workflow
 SETTINGS = Settings(sec_user_agent="DueDiligence/0.1 (test@example.com)")
 QUESTIONS = [Question(id="business", question="What does it do?")]
 
-COMPANY = {"cik": "0000789019", "ticker": "MSFT", "name": "MICROSOFT CORP",
-           "sic_description": "Services-Prepackaged Software"}
-FILINGS = {"filings": [
-    {"accession_number": "0000950170-25-100235", "form": "10-K",
-     "filing_date": "2025-07-30", "report_date": "2025-06-30",
-     "primary_document": "msft-20250630.htm", "url": "https://sec.gov/x.htm"},
-]}
-TOC = {"sections": [{"anchor": "item_1_business", "label": "Business"},
-                    {"anchor": "item_1a_risk_factors", "label": "Risk Factors"}]}
+COMPANY = {
+    "cik": "0000789019",
+    "ticker": "MSFT",
+    "name": "MICROSOFT CORP",
+    "sic_description": "Services-Prepackaged Software",
+}
+FILINGS = {
+    "filings": [
+        {
+            "accession_number": "0000950170-25-100235",
+            "form": "10-K",
+            "filing_date": "2025-07-30",
+            "report_date": "2025-06-30",
+            "primary_document": "msft-20250630.htm",
+            "url": "https://sec.gov/x.htm",
+        },
+    ]
+}
+TOC = {
+    "sections": [
+        {"anchor": "item_1_business", "label": "Business"},
+        {"anchor": "item_1a_risk_factors", "label": "Risk Factors"},
+    ]
+}
 
 
 class FakeMcp:
@@ -33,7 +48,9 @@ class FakeMcp:
     def __init__(self, responses=None, fail=None):
         self.calls: list[tuple[str, dict]] = []
         self.responses = responses or {
-            "find_company": COMPANY, "list_filings": FILINGS, "get_filing_toc": TOC,
+            "find_company": COMPANY,
+            "list_filings": FILINGS,
+            "get_filing_toc": TOC,
         }
         self.fail = fail
 
@@ -51,8 +68,9 @@ class FakeMcp:
 
 
 def make(mcp=None, years=5) -> Workflow:
-    return Workflow(AnalysisRequest(ticker="MSFT", years=years), SETTINGS, QUESTIONS,
-                    mcp=mcp or FakeMcp())
+    return Workflow(
+        AnalysisRequest(ticker="MSFT", years=years), SETTINGS, QUESTIONS, mcp=mcp or FakeMcp()
+    )
 
 
 # ── the steps ─────────────────────────────────────────────────────────
@@ -97,7 +115,7 @@ def test_fetch_filings_gets_tocs_not_documents():
     wf._step_fetch_filings()
     asked = {name for name, _ in wf.mcp.calls}
     assert "get_filing_toc" in asked
-    assert "get_filing_section" not in asked   # that is milestone 5's job
+    assert "get_filing_section" not in asked  # that is milestone 5's job
     assert wf.state.tocs["0000950170-25-100235"][0]["label"] == "Business"
 
 
@@ -116,7 +134,9 @@ def test_toolspec_reports_required_arguments():
 
 def test_unknown_tool_is_rejected_before_the_wire(monkeypatch):
     c = SecMcpClient()
-    monkeypatch.setattr(c, "list_tools", lambda **kw: {"find_company": ToolSpec("find_company", "", {})})
+    monkeypatch.setattr(
+        c, "list_tools", lambda **kw: {"find_company": ToolSpec("find_company", "", {})}
+    )
     with pytest.raises(McpError, match="no tool named 'nope'"):
         c.call("nope")
 

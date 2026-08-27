@@ -35,9 +35,7 @@ def mcp_stdio() -> None:
     _setup_django()
     # On stdio, stderr belongs to the host's terminal. Anything we log there
     # appears in the user's session on every spawn, so stay quiet unless asked.
-    logging.getLogger("FastMCP").setLevel(
-        os.environ.get("LOG_LEVEL", "WARNING").upper()
-    )
+    logging.getLogger("FastMCP").setLevel(os.environ.get("LOG_LEVEL", "WARNING").upper())
     from mcp_face.server import mcp
 
     mcp.run(transport="stdio", show_banner=False)
