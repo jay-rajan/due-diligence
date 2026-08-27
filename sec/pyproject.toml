@@ -36,7 +36,13 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-django>=4.9", "ruff>=0.9"]
+dev = [
+    "django-stubs>=6.1.0",
+    "pyrefly>=1.2.0",
+    "pytest>=8",
+    "pytest-django>=4.9",
+    "ruff>=0.9",
+]
 
 [tool.ruff]
 line-length = 100

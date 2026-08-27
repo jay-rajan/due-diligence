@@ -41,6 +41,8 @@ class SecSettings:
             raise ConfigError(f"SEC_USER_AGENT={ua!r} has no contact address.")
         return cls(
             user_agent=ua,
-            requests_per_second=settings.SEC_REQUESTS_PER_SECOND,
-            timeout_seconds=settings.SEC_TIMEOUT_SECONDS,
+            # django.conf.settings is dynamically typed, so coerce at the
+            # boundary rather than trusting whatever came out of the env.
+            requests_per_second=float(settings.SEC_REQUESTS_PER_SECOND),
+            timeout_seconds=float(settings.SEC_TIMEOUT_SECONDS),
         )
