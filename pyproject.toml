@@ -1,19 +1,13 @@
-# Workspace root. Not an installable package -- it exists to tie the two
-# members together for development.
+# Virtual workspace root: no [project] table, because this directory is not an
+# installable package. It exists only to tie the two members together for
+# development -- one `uv sync`, one `pytest`, one shared dev toolchain.
 #
 #   apps/duediligence   the CLI workflow  (the consumer)
 #   servers/sec         the MCP server    (the capability)
 #
 # They are SEPARATE distributions with their own dependencies, and the app must
-# never import the server. In this repo that is not left to convention:
+# never import the server. That is not left to convention:
 # apps/duediligence/tests/test_boundary.py fails if an import appears.
-[project]
-name = "duediligence-workspace"
-version = "0.1.0"
-description = "A due-diligence workflow over SEC filings, and the MCP server that serves them."
-requires-python = ">=3.12"
-dependencies = []
-
 [tool.uv.workspace]
 members = ["apps/*", "servers/*"]
 

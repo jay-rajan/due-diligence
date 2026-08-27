@@ -12,7 +12,15 @@ resolution-markers = [
 members = [
     "duediligence",
     "duediligence-sec-mcp",
-    "duediligence-workspace",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "django-stubs" },
+    { name = "pyrefly", specifier = ">=0.16" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-django", specifier = ">=4.9" },
+    { name = "ruff", specifier = ">=0.9" },
 ]
 
 [[package]]
@@ -448,31 +456,6 @@ provides-extras = ["redis"]
 dev = [
     { name = "django-stubs", specifier = ">=6.1.0" },
     { name = "pyrefly", specifier = ">=1.2.0" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pytest-django", specifier = ">=4.9" },
-    { name = "ruff", specifier = ">=0.9" },
-]
-
-[[package]]
-name = "duediligence-workspace"
-version = "0.1.0"
-source = { virtual = "." }
-
-[package.dev-dependencies]
-dev = [
-    { name = "django-stubs" },
-    { name = "pyrefly" },
-    { name = "pytest" },
-    { name = "pytest-django" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "django-stubs" },
-    { name = "pyrefly", specifier = ">=0.16" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-django", specifier = ">=4.9" },
     { name = "ruff", specifier = ">=0.9" },
