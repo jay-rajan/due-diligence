@@ -12,6 +12,7 @@ from rich.table import Table
 
 from . import __version__
 from .config import ConfigError, Settings
+from .mcp import McpError
 from .questions import QuestionLoadError, load_questions
 from .workflow import AnalysisRequest, StepPending, Workflow
 
@@ -59,6 +60,13 @@ def analyze(
         bool, typer.Option("--refresh-cache", help="Ignore cached SEC responses.")
     ] = False,
     plan_only: Annotated[bool, typer.Option("--plan", help="Show the pipeline and exit.")] = False,
+    mcp_endpoint: Annotated[
+        str | None,
+        typer.Option("--mcp-endpoint", help="Deployed MCP server URL. Default: spawn sec-mcp."),
+    ] = None,
+    mcp_trace: Annotated[
+        bool, typer.Option("--mcp-trace", help="Print MCP protocol traffic.")
+    ] = False,
 ) -> None:
     """Analyse a company against a set of investment questions."""
     ticker = ticker.upper()
@@ -80,6 +88,8 @@ def analyze(
         output_path=output,
         model=model,
         refresh_cache=refresh_cache,
+        mcp_endpoint=mcp_endpoint,
+        mcp_trace=mcp_trace,
     )
     wf = Workflow(request, settings, qs)
 
@@ -90,10 +100,29 @@ def analyze(
         return
 
     try:
-        wf.run()
+        with wf.mcp:                      # one MCP session for the whole run
+            wf.run()
     except StepPending as e:
         err.print(f"\n[yellow]stopped[/yellow] {e}")
+        _report_progress(wf)
         raise typer.Exit(2) from None
+    except McpError as e:
+        _fail(str(e))
+
+
+def _report_progress(wf: Workflow) -> None:
+    """What the completed steps actually produced, so a partial run is still
+    informative rather than just an error."""
+    st = wf.state
+    if st.company:
+        console.print(f"\n[green]resolved[/green] {st.company.name}  CIK {st.company.cik}")
+    if st.filings:
+        console.print(f"[green]filings[/green]  {len(st.filings)} 10-K filings")
+        for f in st.filings[:5]:
+            console.print(f"  {f.filing_date}  {f.accession_number}")
+    if st.tocs:
+        total = sum(len(v) for v in st.tocs.values())
+        console.print(f"[green]sections[/green] {total} across {len(st.tocs)} filings")
 
 
 def _print_header(request: AnalysisRequest, qs: list, settings: Settings) -> None:

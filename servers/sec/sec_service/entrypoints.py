@@ -24,11 +24,23 @@ def _setup_django() -> None:
 
 
 def mcp_stdio() -> None:
-    """Run the MCP server over stdio."""
+    """Run the MCP server over stdio.
+
+    show_banner=False matters here and only here: on stdio the transport IS
+    the process's standard streams, and a decorative banner on stderr lands in
+    the host's terminal on every spawn. Over HTTP it is harmless.
+    """
+    import logging
+
     _setup_django()
+    # On stdio, stderr belongs to the host's terminal. Anything we log there
+    # appears in the user's session on every spawn, so stay quiet unless asked.
+    logging.getLogger("FastMCP").setLevel(
+        os.environ.get("LOG_LEVEL", "WARNING").upper()
+    )
     from mcp_face.server import mcp
 
-    mcp.run(transport="stdio")
+    mcp.run(transport="stdio", show_banner=False)
 
 
 def mcp_http() -> None:

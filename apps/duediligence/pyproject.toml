@@ -9,6 +9,9 @@ dependencies = [
     "typer>=0.15",
     "pyyaml>=6",
     "pydantic>=2",
+    # An MCP *client* library. Note this is not the SEC server -- the app talks
+    # to that over the protocol and never imports it (see tests/test_boundary).
+    "fastmcp>=3.4.7",
 ]
 
 [project.scripts]

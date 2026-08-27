@@ -387,6 +387,7 @@ name = "duediligence"
 version = "0.1.0"
 source = { editable = "apps/duediligence" }
 dependencies = [
+    { name = "fastmcp" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "typer" },
@@ -401,6 +402,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fastmcp", specifier = ">=3.4.7" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "typer", specifier = ">=0.15" },

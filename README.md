@@ -126,8 +126,26 @@ curl -s -X POST http://localhost:8080/mcp \
 ### Run the workflow
 
 ```bash
-uv run duediligence analyze MSFT --plan
+uv run duediligence analyze MSFT --plan          # pipeline only, no work
+uv run duediligence analyze MSFT --years 3       # spawns sec-mcp over stdio
+uv run duediligence analyze MSFT --mcp-trace     # show the protocol traffic
+uv run duediligence analyze AAPL --mcp-endpoint http://localhost:8080
 ```
+
+`--mcp-trace` prints the lifecycle:
+
+```
+[mcp] transport: stdio  spawn .../.venv/bin/sec-mcp
+[mcp] -> tools/list {}
+[mcp] <- tools/list {"tools": ["find_company","list_filings","get_filing",
+                               "get_filing_toc","get_filing_section"]}
+[mcp] -> tools/call find_company {"ticker_or_name": "MSFT"}
+[mcp] <- tools/call find_company {"cik": "0000789019", "name": "MICROSOFT CORP", ...}
+```
+
+The app compiles in no knowledge of those five tools — it asks at runtime.
+Transport is a deployment detail: `--mcp-endpoint` swaps a spawned subprocess
+for a deployed server, and nothing above the client changes.
 
 ## MCP tools
 
@@ -149,8 +167,8 @@ if one façade gains a capability the other lacks.
 | 1 | structure, CLI, config, YAML questions, models | done |
 | 2 | SEC client: CIK, filings, cache, rate limiting | done |
 | 3 | MCP server, REST façade, deployability | done |
-| 3 | MCP **client** in the app | next |
-| 4 | XBRL company facts, normalised metrics | |
+| 3 | MCP **client** in the app | done |
+| 4 | XBRL company facts, normalised metrics | next |
 | 5 | LLM question answering with evidence | |
 | 6 | Markdown report | |
 

@@ -1,17 +1,24 @@
 """The pipeline is the contract: fixed, ordered, and not chosen by a model."""
 
-import pytest
 
 from duediligence.config import Settings
 from duediligence.models import Question
-from duediligence.workflow import PIPELINE, AnalysisRequest, StepPending, Workflow
+from duediligence.workflow import PIPELINE, AnalysisRequest, Workflow
 
 SETTINGS = Settings(sec_user_agent="DueDiligence/0.1 (test@example.com)")
 QUESTIONS = [Question(id="business", question="What does it do?")]
 
 
+class _NoMcp:
+    """Keeps Workflow construction from spawning a real server in tests that
+    only inspect the pipeline."""
+
+    def call(self, name, **kw):
+        raise AssertionError(f"unexpected MCP call: {name}")
+
+
 def make() -> Workflow:
-    return Workflow(AnalysisRequest(ticker="MSFT"), SETTINGS, QUESTIONS)
+    return Workflow(AnalysisRequest(ticker="MSFT"), SETTINGS, QUESTIONS, mcp=_NoMcp())
 
 
 def test_pipeline_is_ordered_and_unique():
@@ -33,6 +40,17 @@ def test_plan_reports_every_step():
     assert all(isinstance(ready, bool) for _, ready in plan)
 
 
-def test_run_stops_at_first_unimplemented_step():
-    with pytest.raises(StepPending, match="resolve_company"):
-        make().run()
+def test_run_stops_at_the_first_unimplemented_step():
+    """Milestones 1-3 implemented the first three steps, so the run now reaches
+    company_facts before stopping. This test tracks that boundary deliberately:
+    when milestone 4 lands it should fail and be moved on."""
+    wf = make()
+    pending = [s for s in PIPELINE if not wf.implemented(s)]
+    assert pending[0].key == "company_facts"
+    assert pending[0].milestone == 4
+
+
+def test_implemented_steps_are_the_ones_milestones_1_to_3_delivered():
+    wf = make()
+    done = [s.key for s in PIPELINE if wf.implemented(s)]
+    assert done == ["resolve_company", "list_filings", "fetch_filings"]
