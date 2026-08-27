@@ -35,7 +35,7 @@ mcp = FastMCP(
 
 @mcp.tool()
 def find_company(
-    ticker_or_name: Annotated[str, Field(description="Ticker like MSFT, or a company name.")],
+    ticker_or_name: Annotated[str, Field(min_length=1, description="Ticker like MSFT, or a company name.")],
 ) -> dict[str, Any]:
     """Resolve a ticker or company name to its SEC CIK and metadata.
 
@@ -46,7 +46,7 @@ def find_company(
 
 @mcp.tool()
 def list_filings(
-    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
     form: Annotated[str, Field(description="Exact form type. '10-K' excludes '10-K/A'.")] = "10-K",
     years: Annotated[int, Field(ge=1, le=20, description="How many years back.")] = 5,
     limit: Annotated[int, Field(ge=1, le=100, description="Maximum filings to return.")] = 20,
@@ -60,9 +60,13 @@ def list_filings(
 
 @mcp.tool()
 def get_filing(
-    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
     accession_number: Annotated[
-        str, Field(description="Accession number from list_filings, e.g. 0000950170-25-100235.")
+        str,
+        Field(
+            min_length=1,
+            description="Accession number from list_filings, e.g. 0000950170-25-100235.",
+        ),
     ],
 ) -> dict[str, Any]:
     """Metadata and size for one filing.
@@ -74,8 +78,8 @@ def get_filing(
 
 @mcp.tool()
 def get_filing_toc(
-    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
-    accession_number: Annotated[str, Field(description="Accession number from list_filings.")],
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
+    accession_number: Annotated[str, Field(min_length=1, description="Accession number from list_filings, e.g. 0000950170-25-100235.")],
 ) -> dict[str, Any]:
     """List the filing's sections: an anchor and a human label for each.
 
@@ -90,9 +94,9 @@ def get_filing_toc(
 
 @mcp.tool()
 def get_filing_section(
-    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
-    accession_number: Annotated[str, Field(description="Accession number from list_filings.")],
-    anchor: Annotated[str, Field(description="Anchor from get_filing_toc. Not a section name.")],
+    ticker: Annotated[str, Field(min_length=1, description="Stock ticker, e.g. MSFT.")],
+    accession_number: Annotated[str, Field(min_length=1, description="Accession number from list_filings, e.g. 0000950170-25-100235.")],
+    anchor: Annotated[str, Field(min_length=1, description="Anchor from get_filing_toc. Not a section name.")],
     max_tokens: Annotated[
         int, Field(ge=500, le=60_000, description="Hard cap; the text is truncated above it.")
     ] = 30_000,

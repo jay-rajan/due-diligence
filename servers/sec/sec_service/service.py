@@ -72,6 +72,13 @@ class SecService:
         }
 
     def _resolve_filing(self, ticker: str, accession_number: str):
+        # An empty argument used to produce " is not a filing for MSFT", which
+        # tells the caller nothing about what went wrong. Name the problem.
+        if not (accession_number or "").strip():
+            raise LookupError(
+                "accession_number is empty. Get one from list_filings, "
+                "e.g. 0000950170-25-100235."
+            )
         ref = self.companies.find(ticker)
         matches = [
             f
@@ -79,7 +86,10 @@ class SecService:
             if f.accession_number == accession_number
         ]
         if not matches:
-            raise LookupError(f"{accession_number} is not a filing for {ref.ticker}")
+            raise LookupError(
+                f"{accession_number!r} is not a filing for {ref.ticker}. "
+                f"Call list_filings first."
+            )
         return ref, matches[0]
 
     # ── filing text ──────────────────────────────────────────────────
@@ -152,7 +162,10 @@ class SecService:
             if f.accession_number == accession_number
         ]
         if not matches:
-            raise LookupError(f"{accession_number} is not a filing for {ref.ticker}")
+            raise LookupError(
+                f"{accession_number!r} is not a filing for {ref.ticker}. "
+                f"Call list_filings first."
+            )
         filing = matches[0]
         body = self.filings.document(ref.cik, filing)
         return {
