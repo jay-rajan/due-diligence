@@ -25,6 +25,40 @@ At the transport level, nothing — both are ASGI apps mounted on one router in
 REST is designed for a programmer who reads docs. MCP is designed for a model
 that reads schemas at runtime.
 
+## Façade parity
+
+Both façades expose the same capabilities, and a test enforces it:
+
+| Capability | REST | MCP |
+|---|---|---|
+| `find_company` | `GET /api/company/?ticker=` | `find_company` |
+| `list_filings` | `GET /api/filings/?ticker=&form=&years=` | `list_filings` |
+| `get_filing` | `GET /api/filing/?ticker=&accession=` | `get_filing` |
+| `health` | `GET /api/health/` | — *(REST-only: liveness is for a load balancer, not a model)* |
+
+`SecService` keeps the two from sharing logic that could drift, but it cannot
+stop a façade *forgetting* to expose something — which is exactly what happened
+once, with `get_filing`. `tests/test_facade_parity.py` derives the capability
+set from `SecService` and fails if either façade is missing one, unless it is
+listed as a single-façade exception **with a written reason**.
+
+Each REST route is `name=`d after its capability rather than given a URL-ish
+label, which is what makes the check mechanical.
+
+The payloads are byte-identical; only the envelopes differ:
+
+| | REST | MCP |
+|---|---|---|
+| Framing | plain JSON body | SSE — `event: message` / `data: {...}` |
+| Payload at | root of the body | `result.structuredContent` |
+| Also as | — | a JSON *string* in `result.content[0].text` |
+| Error status | HTTP 404 | **HTTP 200**, `isError: true` |
+
+That last row is the important one. REST returns a status code for *your code*
+to branch on. MCP returns 200 with an error payload because the failure is for
+*a model* to read and recover from — a transport-level error would never reach
+it.
+
 ## Capability boundary
 
 SEC's Company Facts response for Microsoft is **4,881,196 bytes across 562

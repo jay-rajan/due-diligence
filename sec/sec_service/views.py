@@ -53,6 +53,17 @@ def company(request):
 
 @require_GET
 @_guard
+def filing(request):
+    """One filing's metadata. Mirrors the get_filing MCP tool."""
+    ticker = request.GET.get("ticker", "")
+    accession = request.GET.get("accession", "")
+    if not (ticker and accession):
+        return JsonResponse({"error": "ticker and accession are required"}, status=400)
+    return JsonResponse(get_service().get_filing(ticker, accession))
+
+
+@require_GET
+@_guard
 def filings(request):
     ticker = request.GET.get("ticker", "")
     if not ticker:
