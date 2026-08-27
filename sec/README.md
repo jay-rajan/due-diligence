@@ -38,10 +38,28 @@ body (a 10-K is ~8.5MB of HTML) and returns metadata plus a size.
 ## Running it
 
 ```bash
-sec-mcp                                  # MCP over stdio (a host spawns this)
 sec-mcp-http                             # MCP + REST over HTTP :8080
+sec-mcp                                  # MCP over stdio (a host spawns this)
 sec-mcp-probe filings MSFT               # plain CLI, for humans
+python manage.py check                   # Django management commands
 ```
+
+### `manage.py runserver` does not serve MCP
+
+| | serves | why |
+|---|---|---|
+| `manage.py runserver` | `/api/` only | Django's dev server is **WSGI** |
+| `sec-mcp-http` | `/api/` **and** `/mcp` | uvicorn running `config.asgi` |
+
+```
+manage.py runserver 8077   ->  GET /api/health/  200
+                               POST /mcp         404
+```
+
+That 404 is not a bug. MCP is an ASGI application mounted in `config/asgi.py`,
+and WSGI cannot host it. It is the most concrete demonstration in this repo of
+what "MCP is just another ASGI app" actually means: `runserver` is for
+`check`/`shell`/settings work, `sec-mcp-http` is for running the service.
 
 `sec-mcp-probe` exists so you can tell which side of a boundary a bug is on. If
 the probe works and the MCP tool does not, the problem is in the protocol layer.
