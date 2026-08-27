@@ -2,12 +2,6 @@ version = 1
 revision = 3
 requires-python = ">=3.12"
 
-[manifest]
-members = [
-    "duediligence",
-    "duediligence-sec-mcp",
-]
-
 [[package]]
 name = "annotated-doc"
 version = "0.0.5"
@@ -86,23 +80,6 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "respx", specifier = ">=0.22" },
     { name = "ruff", specifier = ">=0.9" },
-]
-
-[[package]]
-name = "duediligence-sec-mcp"
-version = "0.1.0"
-source = { editable = "mcp-servers/sec" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "typer" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "pydantic", specifier = ">=2" },
-    { name = "typer", specifier = ">=0.15" },
 ]
 
 [[package]]
