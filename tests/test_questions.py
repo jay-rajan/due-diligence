@@ -3,7 +3,7 @@ that must produce a readable message rather than a traceback."""
 
 import pytest
 
-from thesischeck.questions import QuestionLoadError, default_questions_path, load_questions
+from duediligence.questions import QuestionLoadError, default_questions_path, load_questions
 
 
 def write(tmp_path, text):

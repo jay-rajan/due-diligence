@@ -10,8 +10,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-ENV_PREFIX = "THESISCHECK_"
-DEFAULT_CACHE = Path(".cache/thesischeck")
+ENV_PREFIX = "DUEDILIGENCE_"
+DEFAULT_CACHE = Path(".cache/duediligence")
 
 
 class ConfigError(Exception):
@@ -55,12 +55,12 @@ class Settings:
             raise ConfigError(
                 "SEC_USER_AGENT is not set. The SEC requires a descriptive "
                 "User-Agent on automated requests and blocks generic ones.\n"
-                "  export SEC_USER_AGENT='ThesisCheck/0.1 (you@example.com)'"
+                "  export SEC_USER_AGENT='DueDiligence/0.1 (you@example.com)'"
             )
         if "@" not in ua:
             raise ConfigError(
                 f"SEC_USER_AGENT={ua!r} has no contact address. SEC expects "
-                "something like 'ThesisCheck/0.1 (you@example.com)'."
+                "something like 'DueDiligence/0.1 (you@example.com)'."
             )
 
         return cls(

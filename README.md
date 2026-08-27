@@ -1,4 +1,4 @@
-# ThesisCheck
+# DueDiligence
 
 A public-company due-diligence **workflow** over SEC filings, with the SEC data
 exposed through an **MCP server**.
@@ -9,7 +9,7 @@ to an LLM one question at a time, validates every citation, and writes a
 Markdown report.
 
 ```bash
-thesischeck analyze MSFT --questions questions.yaml --years 5
+duediligence analyze MSFT --questions questions.yaml --years 5
 ```
 
 ## Why this is a workflow and not an agent
@@ -25,7 +25,7 @@ ticker -> resolve company -> filing metadata -> filings -> XBRL facts
 ```
 
 Due diligence is not open-ended. The same steps run for every company, and
-determinism is the feature. `thesischeck analyze MSFT --plan` prints the
+determinism is the feature. `duediligence analyze MSFT --plan` prints the
 pipeline and exits.
 
 ## Why MCP is here
@@ -71,16 +71,16 @@ SEC requires a descriptive User-Agent on automated requests and blocks generic
 ones, so `SEC_USER_AGENT` is mandatory and validated at startup:
 
 ```
-SEC_USER_AGENT=ThesisCheck/0.1 (you@example.com)
+SEC_USER_AGENT=DueDiligence/0.1 (you@example.com)
 ```
 
 The LLM is any OpenAI-compatible endpoint, configured by environment so no
 business logic mentions a vendor:
 
 ```
-THESISCHECK_LLM_BASE_URL=https://openrouter.ai/api/v1
-THESISCHECK_LLM_API_KEY=sk-or-v1-...
-THESISCHECK_LLM_MODEL=qwen/qwen3-coder-30b-a3b-instruct
+DUEDILIGENCE_LLM_BASE_URL=https://openrouter.ai/api/v1
+DUEDILIGENCE_LLM_API_KEY=sk-or-v1-...
+DUEDILIGENCE_LLM_MODEL=qwen/qwen3-coder-30b-a3b-instruct
 ```
 
 ## Questions

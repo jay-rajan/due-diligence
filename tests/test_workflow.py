@@ -2,11 +2,11 @@
 
 import pytest
 
-from thesischeck.config import Settings
-from thesischeck.models import Question
-from thesischeck.workflow import PIPELINE, AnalysisRequest, StepPending, Workflow
+from duediligence.config import Settings
+from duediligence.models import Question
+from duediligence.workflow import PIPELINE, AnalysisRequest, StepPending, Workflow
 
-SETTINGS = Settings(sec_user_agent="ThesisCheck/0.1 (test@example.com)")
+SETTINGS = Settings(sec_user_agent="DueDiligence/0.1 (test@example.com)")
 QUESTIONS = [Question(id="business", question="What does it do?")]
 
 

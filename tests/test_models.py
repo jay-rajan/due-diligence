@@ -4,7 +4,7 @@ an LLM, so 'malformed structured response' is an expected input, not a bug."""
 import pytest
 from pydantic import ValidationError
 
-from thesischeck.models import Evidence, MetricSeries, QuestionResult
+from duediligence.models import Evidence, MetricSeries, QuestionResult
 
 
 def test_question_result_minimal():

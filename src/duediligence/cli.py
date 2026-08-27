@@ -16,7 +16,7 @@ from .questions import QuestionLoadError, load_questions
 from .workflow import AnalysisRequest, StepPending, Workflow
 
 app = typer.Typer(
-    name="thesischeck",
+    name="duediligence",
     help="Public-company due diligence over SEC filings.",
     no_args_is_help=True,
     add_completion=False,
@@ -43,7 +43,7 @@ def _root(
 @app.command()
 def version() -> None:
     """Print the version."""
-    console.print(f"thesischeck {__version__}")
+    console.print(f"duediligence {__version__}")
 
 
 @app.command()
@@ -98,7 +98,7 @@ def analyze(
 
 def _print_header(request: AnalysisRequest, qs: list, settings: Settings) -> None:
     src = request.questions_path or "questions/default.yaml (bundled)"
-    console.print(f"\n[bold]ThesisCheck[/bold] {request.ticker}  ·  {request.years}y")
+    console.print(f"\n[bold]DueDiligence[/bold] {request.ticker}  ·  {request.years}y")
     console.print(f"[dim]questions:[/dim] {len(qs)} from {src}")
     console.print(f"[dim]model:[/dim]     {request.model or settings.llm_model}")
     console.print(f"[dim]cache:[/dim]     {settings.cache_dir}")
