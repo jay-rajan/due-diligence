@@ -1,0 +1,32 @@
+# Workspace root. Not an installable package -- it exists to tie the two
+# members together for development.
+#
+#   apps/duediligence   the CLI workflow  (the consumer)
+#   servers/sec         the MCP server    (the capability)
+#
+# They are SEPARATE distributions with their own dependencies, and the app must
+# never import the server. In this repo that is not left to convention:
+# apps/duediligence/tests/test_boundary.py fails if an import appears.
+[project]
+name = "duediligence-workspace"
+version = "0.1.0"
+description = "A due-diligence workflow over SEC filings, and the MCP server that serves them."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv.workspace]
+members = ["apps/*", "servers/*"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-django>=4.9", "ruff>=0.9", "pyrefly>=0.16", "django-stubs"]
+
+[tool.pytest.ini_options]
+testpaths = ["apps/duediligence/tests", "servers/sec/tests"]
+# The two members each have a tests/test_config.py; the default import mode
+# collides on the bare module name.
+addopts = "--import-mode=importlib"
+DJANGO_SETTINGS_MODULE = "config.settings"
+pythonpath = ["servers/sec"]
+
+[tool.ruff]
+line-length = 100

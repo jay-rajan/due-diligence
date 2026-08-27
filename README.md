@@ -1,0 +1,169 @@
+# DueDiligence
+
+A public-company due-diligence **workflow** over SEC filings, and the **MCP
+server** that serves the filings.
+
+```bash
+duediligence analyze MSFT --questions questions.yaml --years 5
+```
+
+You give it a ticker and a YAML file of investment questions. It resolves the
+company against SEC EDGAR, pulls the filings and XBRL facts *through MCP*, hands
+scoped evidence to an LLM one question at a time, validates every citation, and
+writes a Markdown report.
+
+---
+
+## Two things in one repository
+
+```
+apps/duediligence/     the workflow, the CLI, the MCP client   (the consumer)
+servers/sec/           SEC EDGAR behind MCP + REST, in Django  (the capability)
+```
+
+They are **separate distributions** with their own dependencies, tests and
+deployment. The application does not import the server — it spawns `sec-mcp` and
+speaks JSON-RPC, or calls a deployed instance over HTTP.
+
+That rule is not a convention here. `apps/duediligence/tests/test_boundary.py`
+parses every file in the app and fails if an import of `sec_service`,
+`mcp_face` or `config` appears:
+
+```
+AssertionError: workflow.py imports ['sec_service'] from servers/sec.
+The application must reach SEC data over MCP, not by importing the server.
+```
+
+An enforced invariant beats a directory layout, because a layout only works
+until someone writes the import that happens to resolve.
+
+## Why this is a workflow and not an agent
+
+The pipeline in `workflow.py` is fixed, ordered and inspectable
+(`duediligence analyze MSFT --plan` prints it). The LLM is called **exactly
+twice per question**, for two bounded decisions:
+
+```
+TOC (580–2,107 tok) ──► LLM: which sections? ──► ["anchor_a","anchor_b"]
+                                                        │
+   workflow: validate anchor ∈ TOC · enforce budget · fetch over MCP
+             stamp provenance onto every excerpt
+                                                        ▼
+evidence (13–42K tok) ──► LLM: answer ──► {conclusion, evidence, counter, unknowns}
+                                                        │
+   workflow: validate_citations — every [En] cited must exist
+```
+
+The model never fetches, never loops, and cannot skip validation. An agent doing
+this would be one conversation with an unbounded tool-calling loop; this is
+**exactly 14 calls for 7 questions**, with predictable cost and verified
+provenance.
+
+## Why MCP is here
+
+SEC access is a *capability*, not a library call: its own auth policy
+(User-Agent), rate limits, cache and failure modes, useful to more than one
+program. That is what MCP is for.
+
+The lesson the project is built around is **capability boundary design**:
+
+> An MCP tool's return value lands in someone's context window.
+> Design the return, not just the call.
+
+Measured on real filings:
+
+| | tokens |
+|---|---|
+| SEC Company Facts for MSFT (4.88 MB, 562 tags) | ~1,200,000 |
+| A whole 10-K — AAPL / MSFT / **JPM** | 51,681 / 92,824 / **294,303** |
+| One section (Item 1A Risk Factors) | 17,011 – 28,137 |
+| A filing's table of contents | **580 – 2,107** |
+
+JPMorgan's 10-K exceeds a 262K context window **on its own**. So no tool returns
+a filing, and none returns Company Facts. `get_filing_toc` costs a rounding
+error and tells you what to fetch; `get_filing_section` fetches one thing.
+
+## Quick start
+
+```bash
+uv sync --all-packages
+cp .env.example .env          # then set SEC_USER_AGENT
+```
+
+SEC blocks automated requests without a descriptive User-Agent, so it is
+mandatory and validated at startup:
+
+```
+SEC_USER_AGENT=DueDiligence/0.1 (you@example.com)
+```
+
+`.env` is found from the working directory upward, then
+`~/.config/duediligence/.env`.
+
+### Run the server
+
+```bash
+uv run sec-mcp-http                  # MCP at /mcp + REST at /api/, port 8080
+uv run sec-mcp                       # MCP over stdio, for a host to spawn
+uv run sec-mcp-probe filings MSFT    # plain CLI, for humans
+```
+
+`manage.py runserver` serves **only** `/api/` — MCP is an ASGI app mounted in
+`config/asgi.py`, and Django's dev server is WSGI. That 404 is expected.
+
+### Call it
+
+```bash
+curl "http://localhost:8080/api/filings/?ticker=MSFT&form=10-K&years=3"
+
+curl -s -X POST http://localhost:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+  | grep '^data: ' | sed 's/^data: //'
+```
+
+### Run the workflow
+
+```bash
+uv run duediligence analyze MSFT --plan
+```
+
+## MCP tools
+
+| Tool | Returns |
+|---|---|
+| `find_company` | CIK and metadata for a ticker or name |
+| `list_filings` | six fields per filing, not SEC's full payload |
+| `get_filing` | metadata and size — **never the body** |
+| `get_filing_toc` | anchors and labels, ~700–3,000 tokens |
+| `get_filing_section` | one section, with a hard token cap |
+
+Every tool has a REST twin, and `servers/sec/tests/test_facade_parity.py` fails
+if one façade gains a capability the other lacks.
+
+## Status
+
+| Milestone | | |
+|---|---|---|
+| 1 | structure, CLI, config, YAML questions, models | done |
+| 2 | SEC client: CIK, filings, cache, rate limiting | done |
+| 3 | MCP server, REST façade, deployability | done |
+| 3 | MCP **client** in the app | next |
+| 4 | XBRL company facts, normalised metrics | |
+| 5 | LLM question answering with evidence | |
+| 6 | Markdown report | |
+
+## Tests
+
+```bash
+uv run pytest              # both members
+uv run ruff check .
+uv run pyrefly check       # from servers/sec
+```
+
+No test touches the live SEC website; HTTP and LLM calls are mocked.
+
+## Licence
+
+MIT
