@@ -64,6 +64,32 @@ def filing(request):
 
 @require_GET
 @_guard
+def filing_toc(request):
+    """Mirrors the get_filing_toc MCP tool."""
+    ticker, accession = request.GET.get("ticker", ""), request.GET.get("accession", "")
+    if not (ticker and accession):
+        return JsonResponse({"error": "ticker and accession are required"}, status=400)
+    return JsonResponse(get_service().get_filing_toc(ticker, accession))
+
+
+@require_GET
+@_guard
+def filing_section(request):
+    """Mirrors the get_filing_section MCP tool."""
+    ticker = request.GET.get("ticker", "")
+    accession = request.GET.get("accession", "")
+    anchor = request.GET.get("anchor", "")
+    if not (ticker and accession and anchor):
+        return JsonResponse({"error": "ticker, accession and anchor are required"}, status=400)
+    return JsonResponse(
+        get_service().get_filing_section(
+            ticker, accession, anchor, int(request.GET.get("max_tokens", 30_000))
+        )
+    )
+
+
+@require_GET
+@_guard
 def filings(request):
     ticker = request.GET.get("ticker", "")
     if not ticker:

@@ -70,3 +70,40 @@ def get_filing(
     Does NOT return the document body -- a 10-K is around 8.5MB of HTML.
     """
     return get_service().get_filing(ticker, accession_number)
+
+
+@mcp.tool()
+def get_filing_toc(
+    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
+    accession_number: Annotated[str, Field(description="Accession number from list_filings.")],
+) -> dict[str, Any]:
+    """List the filing's sections: an anchor and a human label for each.
+
+    ALWAYS call this before get_filing_section. It is cheap -- around 700-3,000
+    tokens -- and it tells you what this particular company actually calls its
+    sections. Filings follow SEC's Item numbering, but companies add their own:
+    JPMorgan has "Firmwide Risk Management" and "Competition" where Microsoft
+    has neither.
+    """
+    return get_service().get_filing_toc(ticker, accession_number)
+
+
+@mcp.tool()
+def get_filing_section(
+    ticker: Annotated[str, Field(description="Stock ticker, e.g. MSFT.")],
+    accession_number: Annotated[str, Field(description="Accession number from list_filings.")],
+    anchor: Annotated[str, Field(description="Anchor from get_filing_toc. Not a section name.")],
+    max_tokens: Annotated[
+        int, Field(ge=500, le=60_000, description="Hard cap; the text is truncated above it.")
+    ] = 30_000,
+) -> dict[str, Any]:
+    """Read ONE section of a filing.
+
+    Never try to read a whole filing: they run from 52,000 to 294,000 tokens,
+    and the largest exceed a 262K context window on their own. A single section
+    is typically 400-28,000 tokens.
+
+    Returns `truncated: true` if the section exceeded max_tokens -- usually a
+    sign the anchor was a structural one like "Part I" rather than a section.
+    """
+    return get_service().get_filing_section(ticker, accession_number, anchor, max_tokens)

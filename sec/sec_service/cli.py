@@ -15,8 +15,10 @@ from rich.console import Console
 from rich.table import Table
 
 app = typer.Typer(
-    name="sec-mcp-probe", help="Probe the SEC capability directly.",
-    no_args_is_help=True, add_completion=False,
+    name="sec-mcp-probe",
+    help="Probe the SEC capability directly.",
+    no_args_is_help=True,
+    add_completion=False,
 )
 console = Console()
 err = Console(stderr=True)
@@ -78,15 +80,20 @@ def filings(
     except SecError as e:
         _die(e)
 
-    table = Table(title=f"\n{result['company']['name']} — {form}, last {years}y",
-                  title_style="bold")
+    table = Table(
+        title=f"\n{result['company']['name']} — {form}, last {years}y", title_style="bold"
+    )
     table.add_column("Filed", style="cyan")
     table.add_column("Period")
     table.add_column("Accession")
     table.add_column("Document", style="dim")
     for f in result["filings"]:
-        table.add_row(f["filing_date"], f["report_date"] or "—",
-                      f["accession_number"], f["primary_document"] or "—")
+        table.add_row(
+            f["filing_date"],
+            f["report_date"] or "—",
+            f["accession_number"],
+            f["primary_document"] or "—",
+        )
     console.print(table)
     if not result["filings"]:
         console.print("[yellow]no filings matched[/yellow]")

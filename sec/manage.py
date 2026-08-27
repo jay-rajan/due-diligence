@@ -23,8 +23,7 @@ def main() -> None:
         from django.core.management import execute_from_command_line
     except ImportError as exc:
         raise ImportError(
-            "Django is not importable. Is the virtualenv active? "
-            "Try `uv run python manage.py ...`"
+            "Django is not importable. Is the virtualenv active? Try `uv run python manage.py ...`"
         ) from exc
     execute_from_command_line(sys.argv)
 

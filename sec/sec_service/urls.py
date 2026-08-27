@@ -15,4 +15,6 @@ urlpatterns = [
     path("company/", views.company, name="find_company"),
     path("filings/", views.filings, name="list_filings"),
     path("filing/", views.filing, name="get_filing"),
+    path("filing/toc/", views.filing_toc, name="get_filing_toc"),
+    path("filing/section/", views.filing_section, name="get_filing_section"),
 ]

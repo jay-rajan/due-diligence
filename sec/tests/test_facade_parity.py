@@ -21,8 +21,8 @@ from sec_service.service import SecService
 # Capabilities that legitimately belong to one façade only.
 REST_ONLY = {
     "health": "Infrastructure liveness for a load balancer. A model has no "
-              "reason to ask whether the server is up -- if it were not, the "
-              "call would not have arrived.",
+    "reason to ask whether the server is up -- if it were not, the "
+    "call would not have arrived.",
 }
 MCP_ONLY: dict[str, str] = {}
 
@@ -43,11 +43,7 @@ def mcp_tool_names() -> set[str]:
 
 def rest_route_names() -> set[str]:
     resolver = get_resolver()
-    return {
-        name
-        for name in resolver.reverse_dict
-        if isinstance(name, str)
-    }
+    return {name for name in resolver.reverse_dict if isinstance(name, str)}
 
 
 def test_every_service_capability_has_an_mcp_tool():

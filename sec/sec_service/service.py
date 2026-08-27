@@ -21,6 +21,7 @@ from typing import Any
 from .companies import CompanyLookup
 from .filings import FilingIndex
 from .http import SecHttpClient
+from .sections import estimate_tokens, extract_toc, slice_section
 from .settings_sec import SecSettings
 
 
@@ -70,6 +71,73 @@ class SecService:
             ],
         }
 
+    def _resolve_filing(self, ticker: str, accession_number: str):
+        ref = self.companies.find(ticker)
+        matches = [
+            f
+            for f in self.filings.list(ref.cik, limit=None)
+            if f.accession_number == accession_number
+        ]
+        if not matches:
+            raise LookupError(f"{accession_number} is not a filing for {ref.ticker}")
+        return ref, matches[0]
+
+    # ── filing text ──────────────────────────────────────────────────
+    def get_filing_toc(self, ticker: str, accession_number: str) -> dict[str, Any]:
+        """The filing's table of contents: anchors and their labels.
+
+        Cheap by design -- 743 tokens for Microsoft, 3,190 for JPMorgan, against
+        92,824 and 294,303 for the filings themselves. Read this first, decide
+        which section you need, then fetch only that one.
+        """
+        ref, filing = self._resolve_filing(ticker, accession_number)
+        raw = self.filings.document(ref.cik, filing).decode("utf-8", "replace")
+        toc = extract_toc(raw)
+        return {
+            "accession_number": filing.accession_number,
+            "form": filing.form,
+            "filing_date": filing.filing_date,
+            "count": len(toc),
+            "sections": [{"anchor": e.anchor, "label": e.label} for e in toc],
+        }
+
+    def get_filing_section(
+        self, ticker: str, accession_number: str, anchor: str, max_tokens: int = 30_000
+    ) -> dict[str, Any]:
+        """One section's text, by anchor from get_filing_toc.
+
+        max_tokens is a guard, not a suggestion. A caller that picks a
+        structural anchor gets a third of the document; truncating loudly beats
+        returning it.
+        """
+        ref, filing = self._resolve_filing(ticker, accession_number)
+        raw = self.filings.document(ref.cik, filing).decode("utf-8", "replace")
+        toc = extract_toc(raw)
+        try:
+            text = slice_section(raw, anchor, toc)
+        except KeyError:
+            raise LookupError(
+                f"anchor {anchor!r} is not in this filing's table of contents; "
+                f"call get_filing_toc first"
+            ) from None
+
+        label = next((e.label for e in toc if e.anchor == anchor), anchor)
+        tokens = estimate_tokens(text)
+        truncated = tokens > max_tokens
+        if truncated:
+            text = text[: max_tokens * 4]
+
+        return {
+            "accession_number": filing.accession_number,
+            "form": filing.form,
+            "filing_date": filing.filing_date,
+            "anchor": anchor,
+            "label": label,
+            "estimated_tokens": min(tokens, max_tokens),
+            "truncated": truncated,
+            "text": text,
+        }
+
     def get_filing(self, ticker: str, accession_number: str) -> dict[str, Any]:
         """Metadata plus size -- never the document body.
 
@@ -93,5 +161,5 @@ class SecService:
             "filing_date": filing.filing_date,
             "url": filing.document_url(ref.cik),
             "bytes": len(body),
-            "note": "Body withheld by design; request a section instead.",
+            "note": "Body withheld by design; use get_filing_toc then get_filing_section.",
         }
