@@ -244,7 +244,31 @@ class SecMcpClient:
             # HTTP 200 with isError so a model can read and recover from it.
             raise McpError(text or f"{name} failed with no message")
 
-        data = result.structured_content
-        if data is None:
-            raise McpError(f"{name} returned no structured content")
-        return data
+        return self._payload(name, result)
+
+    @staticmethod
+    def _payload(name: str, result) -> dict[str, Any]:
+        """Get a dict out of a tool result, whichever shape the server used.
+
+        `structuredContent` is the newer, typed field and is OPTIONAL. Plenty
+        of servers return only `content` text blocks -- found by pointing this
+        client at a third-party SEC server, which it rejected outright. Being
+        strict about an optional field is not rigour, it is a portability bug:
+        the whole promise of MCP is that any client talks to any server.
+        """
+        data = getattr(result, "structured_content", None)
+        if isinstance(data, dict):
+            return data
+
+        text = "".join(
+            getattr(b, "text", "") for b in (getattr(result, "content", None) or [])
+        ).strip()
+        if not text:
+            raise McpError(f"{name} returned an empty result")
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            # Genuinely unstructured. Hand it back under a known key rather
+            # than failing -- the caller can still use the prose.
+            return {"text": text}
+        return parsed if isinstance(parsed, dict) else {"result": parsed}
