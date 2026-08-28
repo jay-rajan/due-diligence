@@ -82,7 +82,7 @@ class AnalysisRequest:
     model: str | None = None
     refresh_cache: bool = False
     mcp_endpoint: str | None = None
-    """An http(s) URL for a deployed server, or None to spawn `sec-mcp`."""
+    """Base URL of a RUNNING MCP server. The app never spawns one."""
     mcp_trace: bool = False
 
 

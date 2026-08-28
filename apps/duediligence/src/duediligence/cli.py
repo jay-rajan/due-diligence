@@ -62,7 +62,7 @@ def analyze(
     plan_only: Annotated[bool, typer.Option("--plan", help="Show the pipeline and exit.")] = False,
     mcp_endpoint: Annotated[
         str | None,
-        typer.Option("--mcp-endpoint", help="Deployed MCP server URL. Default: spawn sec-mcp."),
+        typer.Option("--mcp-endpoint", help="MCP server URL. Default http://localhost:8080."),
     ] = None,
     mcp_trace: Annotated[
         bool, typer.Option("--mcp-trace", help="Print MCP protocol traffic.")

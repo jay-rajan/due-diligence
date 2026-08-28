@@ -129,11 +129,26 @@ curl -s -X POST http://localhost:8080/mcp \
 
 ### Run the workflow
 
+**The server must already be running.** The app does not spawn it — managing
+another program's lifecycle is a supervisor's job, not an application's, and
+assuming a running server is also what makes the server deployable.
+
 ```bash
-uv run duediligence analyze MSFT --plan          # pipeline only, no work
-uv run duediligence analyze MSFT --years 3       # spawns sec-mcp over stdio
+uv run sec-mcp-http                              # terminal 1
+
+uv run duediligence analyze MSFT --plan          # terminal 2: pipeline only
+uv run duediligence analyze MSFT --years 3
 uv run duediligence analyze MSFT --mcp-trace     # show the protocol traffic
-uv run duediligence analyze AAPL --mcp-endpoint http://localhost:8080
+uv run duediligence analyze AAPL --mcp-endpoint http://sec.internal:8080
+```
+
+Default endpoint is `http://localhost:8080`, overridable with
+`--mcp-endpoint` or `$DUEDILIGENCE_MCP_ENDPOINT`. If nothing is listening:
+
+```
+error cannot reach the MCP server at http://localhost:8080.
+  Start it:  uv run sec-mcp-http
+  Or point elsewhere:  --mcp-endpoint http://host:port
 ```
 
 `--mcp-trace` prints the lifecycle:

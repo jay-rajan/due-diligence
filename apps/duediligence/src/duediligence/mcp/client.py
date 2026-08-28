@@ -1,22 +1,30 @@
 """MCP client: connect, discover, invoke.
 
-The five things a host does, in order, and all visible here rather than hidden
+The four things a host does, in order, and all visible here rather than hidden
 behind a helper:
 
-    1. connect      spawn `sec-mcp` over stdio, or open an HTTP session
+    1. connect      open an HTTP session to a RUNNING server
     2. initialize   the protocol handshake (the SDK sends it; --mcp-trace shows it)
     3. tools/list   DISCOVERY -- the client learns what exists at runtime,
                     including each tool's JSON Schema. Nothing about the SEC
                     server is compiled into this application.
-    4. tools/call   invocation
-    5. result       structured content back
+    4. tools/call   invocation, structured result back
 
-Point 3 is the one that distinguishes MCP from calling a REST API. This module
-contains no knowledge of `find_company` or `get_filing_toc`; it asks the server
-what it can do. Swap in a different SEC server and the app keeps working.
+Point 3 is what distinguishes MCP from calling a REST API. This module contains
+no knowledge of `find_company` or `get_filing_toc`; it asks the server what it
+can do. Point a different SEC server at it and the app keeps working.
 
-Transport is a deployment detail, not an architectural one -- stdio for a local
-subprocess, HTTP for a deployed instance. The tools are identical either way.
+THE SERVER IS ASSUMED TO BE RUNNING. This client does not spawn one. Managing
+another program's lifecycle is a supervisor's job, not an application's, and
+mixing the two produced a client that was two-thirds process plumbing:
+
+    subprocess spawn per call   400-800 ms
+    fresh HTTP connection/call       77 ms
+    one persistent HTTP session        4 ms
+
+Start it with `sec-mcp-http` and point at it with --mcp-endpoint (default
+http://localhost:8080). The same decision is what makes the server deployable:
+a stdio server has no socket and cannot live behind a load balancer.
 """
 
 from __future__ import annotations
@@ -25,13 +33,12 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 from dataclasses import dataclass
 from typing import Any, Protocol, Self, runtime_checkable
 
 log = logging.getLogger(__name__)
 
-DEFAULT_COMMAND = "sec-mcp"
+DEFAULT_ENDPOINT = "http://localhost:8080"
 DEFAULT_HTTP_PATH = "/mcp"
 
 
@@ -84,9 +91,11 @@ class SecMcpClient:
     """
 
     def __init__(self, endpoint: str | None = None, *, trace: bool = False):
-        """endpoint: an http(s) URL for a deployed server, or None to spawn
-        `sec-mcp` locally over stdio."""
-        self.endpoint = endpoint
+        """endpoint: base URL of a running server. Defaults to
+        $DUEDILIGENCE_MCP_ENDPOINT, then http://localhost:8080."""
+        self.endpoint = (
+            endpoint or os.environ.get("DUEDILIGENCE_MCP_ENDPOINT") or DEFAULT_ENDPOINT
+        )
         self.trace = trace or bool(os.environ.get("MCP_TRACE"))
         self._tools: dict[str, ToolSpec] | None = None
         self._client: Any = None
@@ -94,42 +103,14 @@ class SecMcpClient:
 
     # ── transport ────────────────────────────────────────────────────
     def _transport(self):
-        from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
+        from fastmcp.client.transports import StreamableHttpTransport
 
-        if self.endpoint:
-            url = self.endpoint.rstrip("/")
-            if not url.endswith(DEFAULT_HTTP_PATH):
-                url += DEFAULT_HTTP_PATH
-            self._log_transport(f"HTTP {url}")
-            return StreamableHttpTransport(url)
-
-        command = shutil.which(DEFAULT_COMMAND)
-        if not command:
-            raise McpError(
-                f"{DEFAULT_COMMAND!r} is not on PATH. The MCP server is a separate "
-                f"package: install it with `uv sync --all-packages`, or point at a "
-                f"running instance with --mcp-endpoint http://host:8080"
-            )
-        self._log_transport(f"stdio  spawn {command}")
-        # StdioTransport, not PythonStdioTransport: `sec-mcp` is a console-script
-        # launcher, not a .py file. Which is the point -- we run the server's
-        # published COMMAND, exactly as any other MCP host would, rather than
-        # reaching into its source tree.
-        return StdioTransport(
-            command=command,
-            args=[],
-            # The child's stderr is the host's terminal. Anything it logs shows
-            # up in the user's session, so ask for quiet unless tracing.
-            env={
-                **os.environ,
-                "FASTMCP_LOG_LEVEL": "DEBUG" if self.trace else "WARNING",
-                "LOG_LEVEL": "DEBUG" if self.trace else "WARNING",
-            },
-        )
-
-    def _log_transport(self, what: str) -> None:
+        url = self.endpoint.rstrip("/")
+        if not url.endswith(DEFAULT_HTTP_PATH):
+            url += DEFAULT_HTTP_PATH
         if self.trace:
-            print(f"\x1b[2m[mcp] transport: {what}\x1b[0m")
+            print(f"\x1b[2m[mcp] connect {url}\x1b[0m")
+        return StreamableHttpTransport(url)
 
     def _frame(self, direction: str, method: str, payload: Any) -> None:
         """Print the JSON-RPC traffic. FastMCP builds the frames, so this is a
@@ -167,7 +148,24 @@ class SecMcpClient:
 
         self._runner = asyncio.Runner()
         self._client = Client(self._transport())
-        self._runner.run(self._client.__aenter__())   # the initialize handshake
+        try:
+            self._runner.run(self._client.__aenter__())   # initialize handshake
+        except Exception as e:
+            # The most likely failure now that the server is assumed running.
+            # It must read as a setup problem, not a stack trace.
+            self._runner.close()
+            self._client = self._runner = None
+            raise McpError(self._connect_hint(e)) from None
+
+    def _connect_hint(self, e: Exception) -> str:
+        detail = str(e)
+        if any(w in detail.lower() for w in ("connect", "refused", "timeout", "unreachable")):
+            return (
+                f"cannot reach the MCP server at {self.endpoint}.\n"
+                f"  Start it:  uv run sec-mcp-http\n"
+                f"  Or point elsewhere:  --mcp-endpoint http://host:port"
+            )
+        return f"MCP session failed: {type(e).__name__}: {detail}"
 
     def close(self) -> None:
         if self._runner is None:
@@ -191,7 +189,7 @@ class SecMcpClient:
         except McpError:
             raise
         except Exception as e:  # transport, protocol, or server-side failure
-            raise McpError(f"MCP session failed: {type(e).__name__}: {e}") from e
+            raise McpError(self._connect_hint(e)) from e
 
     # ── discovery ────────────────────────────────────────────────────
     def list_tools(self, *, refresh: bool = False) -> dict[str, ToolSpec]:

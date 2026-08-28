@@ -156,6 +156,20 @@ def test_missing_required_argument_is_rejected_before_the_wire(monkeypatch):
         c.call("get_filing", ticker="MSFT")
 
 
-def test_endpoint_none_means_spawn_a_subprocess():
-    assert SecMcpClient().endpoint is None
-    assert SecMcpClient("http://localhost:8080").endpoint == "http://localhost:8080"
+def test_endpoint_defaults_to_a_running_local_server(monkeypatch):
+    """The client never spawns a server. Managing another program's lifecycle
+    is a supervisor's job, not an application's."""
+    monkeypatch.delenv("DUEDILIGENCE_MCP_ENDPOINT", raising=False)
+    assert SecMcpClient().endpoint == "http://localhost:8080"
+    assert SecMcpClient("http://elsewhere:9000").endpoint == "http://elsewhere:9000"
+
+
+def test_endpoint_can_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("DUEDILIGENCE_MCP_ENDPOINT", "http://sec.internal:8080")
+    assert SecMcpClient().endpoint == "http://sec.internal:8080"
+
+
+def test_unreachable_server_explains_how_to_start_it():
+    c = SecMcpClient("http://127.0.0.1:1")     # nothing listens on port 1
+    with pytest.raises(McpError, match="cannot reach the MCP server"):
+        c.list_tools()
