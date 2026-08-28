@@ -66,6 +66,27 @@ def _load_dotenv(start: Path | None = None) -> list[Path]:
     return loaded
 
 
+DEFAULT_SERVERS = {"sec": "http://localhost:8080"}
+
+
+def parse_servers(raw: str | None) -> dict[str, str]:
+    """`name=url,name=url` -> {name: url}.
+
+    A map rather than a list because tool names are namespaced by it, and the
+    names end up in the report's provenance.
+    """
+    if not raw or not raw.strip():
+        return dict(DEFAULT_SERVERS)
+    out: dict[str, str] = {}
+    for chunk in raw.split(","):
+        if "=" not in chunk:
+            continue
+        name, _, url = chunk.partition("=")
+        if name.strip() and url.strip():
+            out[name.strip()] = url.strip()
+    return out or dict(DEFAULT_SERVERS)
+
+
 @dataclass(frozen=True)
 class Settings:
     # SEC automated-access requirements
@@ -77,6 +98,8 @@ class Settings:
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_api_key: str | None = None
     llm_model: str = DEFAULT_MODEL
+    mcp_servers: tuple[tuple[str, str], ...] = (("sec", "http://localhost:8080"),)
+    """Name -> URL, as a tuple of pairs so Settings stays hashable/frozen."""
     llm_temperature: float = 0.0
     """Deterministic by default. This is extraction and analysis, not writing:
     the same filing should yield the same answer. Raise it only if a model
@@ -110,6 +133,9 @@ class Settings:
                 f"{ENV_PREFIX}LLM_BASE_URL", "https://openrouter.ai/api/v1"
             ),
             llm_api_key=os.environ.get(f"{ENV_PREFIX}LLM_API_KEY") or None,
+            mcp_servers=tuple(
+                parse_servers(os.environ.get(f"{ENV_PREFIX}MCP_SERVERS")).items()
+            ),
             llm_temperature=float(os.environ.get(f"{ENV_PREFIX}LLM_TEMPERATURE") or 0.0),
             llm_model=os.environ.get(f"{ENV_PREFIX}LLM_MODEL", DEFAULT_MODEL),
         )

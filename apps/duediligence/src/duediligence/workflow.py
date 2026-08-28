@@ -18,15 +18,16 @@ pending. Milestones add methods, never new control flow.
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from .analysis import EvidenceItem, answer_question, choose_sections, metrics_evidence
+from .analysis import EvidenceItem, answer_question, metrics_evidence, plan_evidence
 from .config import Settings
 from .llm import LLMClient, make_llm
-from .mcp import McpCaller, McpError, SecMcpClient
+from .mcp import McpCaller, McpError, McpRouter
 from .models import (
     AnalysisReport,
     Company,
@@ -47,6 +48,13 @@ class Step:
     name: str
     detail: str
     milestone: int
+
+
+# The deterministic spine reads from ONE named server. Steps 1-4 run the same
+# way for every company and every question, so they must not depend on which
+# other servers happen to be attached -- and `get_company_facts` exists on more
+# than one. Only step 5 plans across the whole catalogue.
+SPINE = "sec"
 
 
 PIPELINE: tuple[Step, ...] = (
@@ -105,6 +113,8 @@ class WorkflowState:
     """accession number -> [{anchor, label}]. Cheap; the sections are not."""
     report_path: Path | None = None
     evidence: dict[str, list] = field(default_factory=dict)
+    insufficient: dict[str, str] = field(default_factory=dict)
+    """question id -> why no available tool can answer it."""
     """question id -> numbered evidence items."""
     results: list[QuestionResult] = field(default_factory=list)
 
@@ -128,7 +138,12 @@ class Workflow:
         self.state = WorkflowState()
         # Typed as McpCaller, not SecMcpClient: the workflow needs one method,
         # and saying so is what lets a test drive it without a subprocess.
-        self.mcp: McpCaller = mcp or SecMcpClient(endpoint=request.mcp_endpoint, trace=request.mcp_trace)
+        servers = (
+            {"sec": request.mcp_endpoint}
+            if request.mcp_endpoint
+            else dict(settings.mcp_servers)
+        )
+        self.mcp: McpCaller = mcp or McpRouter(servers, trace=request.mcp_trace)
         # Lazy: the LLM is only needed from step 5 onward, and a --plan run
         # must not require an API key.
         self._llm: LLMClient | None = llm
@@ -147,7 +162,7 @@ class Workflow:
     # what a workflow is. The seam is `self.mcp.call(name, **kwargs)`.
 
     def _step_resolve_company(self) -> None:
-        data = self.mcp.call("find_company", ticker_or_name=self.request.ticker)
+        data = self.mcp.call(f"{SPINE}.find_company", ticker_or_name=self.request.ticker)
         self.state.company = Company(
             cik=data["cik"],
             ticker=data.get("ticker") or self.request.ticker,
@@ -158,7 +173,7 @@ class Workflow:
     def _step_list_filings(self) -> None:
         assert self.state.company is not None
         data = self.mcp.call(
-            "list_filings",
+            f"{SPINE}.list_filings",
             ticker=self.state.company.ticker,
             form="10-K",
             years=self.request.years,
@@ -189,7 +204,7 @@ class Workflow:
         assert self.state.company is not None
         for filing in self.state.filings:
             toc = self.mcp.call(
-                "get_filing_toc",
+                f"{SPINE}.get_filing_toc",
                 ticker=self.state.company.ticker,
                 accession_number=filing.accession_number,
             )
@@ -206,7 +221,7 @@ class Workflow:
         """
         assert self.state.company is not None
         ticker = self.state.company.ticker
-        cat = self.mcp.call("get_company_facts", ticker=ticker, years=self.request.years)
+        cat = self.mcp.call(f"{SPINE}.get_company_facts", ticker=ticker, years=self.request.years)
 
         available = [m["metric"] for m in cat["metrics"] if m["available"]]
         unavailable = {
@@ -216,7 +231,10 @@ class Workflow:
         series_list: list[MetricSeries] = []
         for metric in available:
             data = self.mcp.call(
-                "get_metric_history", ticker=ticker, metric=metric, years=self.request.years
+                f"{SPINE}.get_metric_history",
+                ticker=ticker,
+                metric=metric,
+                years=self.request.years,
             )
             series_list.append(
                 MetricSeries(
@@ -252,60 +270,86 @@ class Workflow:
         return self._llm
 
     def _step_build_evidence(self) -> None:
-        """Assemble numbered, provenance-stamped evidence for each question.
+        """Plan and gather evidence for each question.
 
-        Routing happens here: one cheap LLM call per question over the table of
-        contents, then the chosen sections are fetched. The metrics go to every
-        question because they are ~300 tokens and often relevant.
+        The workflow gathers the CHEAP catalogues first -- always, for every
+        question -- then makes one planning call that can see all of them:
+
+            tools/list from every server   ~1,200-3,800 tokens
+            get_filing_toc                    580-2,107
+            metric names from company_facts     ~300
+
+        Doing that up front is what keeps this a single planning call rather
+        than a loop: `get_filing_section` needs an anchor it cannot know before
+        seeing the table of contents.
         """
         assert self.state.company is not None
         ticker = self.state.company.ticker
-        base = metrics_evidence(self.state.financials)
-        # Sections come from the most recent filing. Multi-year section
-        # comparison (for "which risks increased") is a later concern; the
-        # metrics already span every year.
         latest = self.state.filings[0] if self.state.filings else None
         toc = self.state.tocs.get(latest.accession_number, []) if latest else []
+        base = metrics_evidence(self.state.financials)
+        catalogue = self.mcp.list_tools() if hasattr(self.mcp, "list_tools") else {}
+
+        context = self._planning_context(ticker, latest, toc)
 
         for q in self.questions:
             items = list(base)
-            n = len(items) + 1
-            anchors = choose_sections(self.llm, q, toc) if (latest and toc) else []
-            if latest is None:
-                self.state.evidence[q.id] = items
-                continue
+            calls, insufficient = plan_evidence(self.llm, q, catalogue, context)
+            if insufficient:
+                # A first-class outcome: no available tool can answer this.
+                # More useful than an answer manufactured from the wrong source.
+                self.state.insufficient[q.id] = insufficient
             spent = 0
-            for anchor in anchors:
+            for call in calls:
                 remaining = self.request.max_evidence_tokens - spent
                 if remaining < 1000:
                     log.warning("evidence budget exhausted for %s", q.id)
                     break
-                try:
-                    sec = self.mcp.call(
-                        "get_filing_section",
-                        ticker=ticker,
-                        accession_number=latest.accession_number,
-                        anchor=anchor,
-                        max_tokens=min(remaining, 12_000),
-                    )
-                except McpError as e:
-                    log.warning("could not fetch %s for %s: %s", anchor, q.id, e)
+                item = self._fetch_evidence(call, f"E{len(items) + 1}", latest, remaining)
+                if item is None:
                     continue
-                spent += sec.get("estimated_tokens", 0)
-                items.append(
-                    EvidenceItem(
-                        id=f"E{n}",
-                        kind="filing_text",
-                        text=sec["text"],
-                        filing_type=latest.form,
-                        filing_date=str(latest.filing_date),
-                        accession_number=latest.accession_number,
-                        section=sec.get("label"),
-                        source_url=latest.url,
-                    )
-                )
-                n += 1
+                spent += len(item.text) // 4
+                items.append(item)
             self.state.evidence[q.id] = items
+
+    def _planning_context(self, ticker: str, latest, toc: list[dict]) -> str:
+        """What the planner needs to write valid arguments."""
+        lines = [f'ticker: "{ticker}"']
+        if latest:
+            lines.append(f'latest 10-K accession_number: "{latest.accession_number}"')
+        if toc:
+            names = ", ".join(f'{s["label"]} -> anchor "{s["anchor"]}"' for s in toc[:24])
+            lines.append(f"sections of that filing: {names}")
+        if self.state.financials:
+            avail = [s.metric for s in self.state.financials.series if s.available]
+            lines.append(f"financial metrics already gathered: {', '.join(avail)}")
+        return "\n".join(lines)
+
+    def _fetch_evidence(self, call: dict, eid: str, latest, budget: int) -> EvidenceItem | None:
+        """Execute one planned call and wrap the result as evidence."""
+        args = dict(call["args"])
+        if "max_tokens" in (self.mcp.list_tools()[call["tool"]].input_schema.get(
+            "properties"
+        ) or {}):
+            args["max_tokens"] = min(budget, 12_000)
+        try:
+            result = self.mcp.call(call["tool"], **args)
+        except McpError as e:
+            log.warning("evidence call %s failed: %s", call["tool"], e)
+            return None
+
+        text = result.get("text") or json.dumps(result, indent=None)[:budget * 4]
+        return EvidenceItem(
+            id=eid,
+            kind="filing_text" if result.get("text") else "tool_result",
+            text=text,
+            filing_type=latest.form if latest else None,
+            filing_date=str(latest.filing_date) if latest else None,
+            accession_number=result.get("accession_number")
+            or (latest.accession_number if latest else None),
+            section=result.get("label") or call["tool"],
+            source_url=latest.url if latest else None,
+        )
 
     def _step_run_questions(self) -> None:
         """One LLM call per question. Questions are independent, so they run
@@ -314,7 +358,13 @@ class Workflow:
         from concurrent.futures import ThreadPoolExecutor
 
         def one(q: Question) -> QuestionResult:
-            return answer_question(self.llm, q, self.state.evidence.get(q.id, []))
+            r = answer_question(self.llm, q, self.state.evidence.get(q.id, []))
+            why = self.state.insufficient.get(q.id)
+            if why:
+                # The planner concluded no available tool covers this. Say it
+                # in the report rather than leaving a thin answer unexplained.
+                r.unanswered.append(f"No available data source covers this: {why}")
+            return r
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             self.state.results = list(pool.map(one, self.questions))

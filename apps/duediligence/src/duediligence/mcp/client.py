@@ -58,6 +58,10 @@ class McpCaller(Protocol):
 
     def call(self, name: str, **arguments: Any) -> dict[str, Any]: ...
 
+    # The planner needs the catalogue, so discovery is part of the contract now
+    # rather than an implementation detail of one client.
+    def list_tools(self, *, refresh: bool = False) -> dict[str, ToolSpec]: ...
+
     # The caller owns the session lifetime -- one subprocess for a whole run,
     # not one per tool call. See SecMcpClient._open for why that matters.
     def __enter__(self) -> Any: ...

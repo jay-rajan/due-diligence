@@ -55,10 +55,16 @@ class FakeMcp:
         self.fail = fail
 
     def call(self, name, **kw):
-        self.calls.append((name, kw))
-        if self.fail and name == self.fail:
-            raise McpError(f"{name} exploded")
-        return self.responses[name]
+        # Spine steps now qualify their tool names ("sec.find_company") so they
+        # cannot be captured by a second server publishing the same name.
+        bare = name.split(".", 1)[-1]
+        self.calls.append((bare, kw))
+        if self.fail and bare == self.fail:
+            raise McpError(f"{bare} exploded")
+        return self.responses[bare]
+
+    def list_tools(self, *, refresh: bool = False) -> dict:
+        return {}
 
     def __enter__(self):
         return self

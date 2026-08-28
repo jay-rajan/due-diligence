@@ -17,6 +17,7 @@ two calls, always, with verified provenance.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -29,6 +30,31 @@ log = logging.getLogger(__name__)
 # Anchors that are navigation, not content. Slicing from "Part I" returns a
 # third of the document; the server filters these too, belt and braces.
 STRUCTURAL = re.compile(r"^(part\s+[ivx]+|table of contents|index|\d+)\.?$", re.IGNORECASE)
+
+PLAN_SYSTEM = (
+    "You plan which tools to call to answer a question about a public company. "
+    "Reply with JSON only:\n"
+    '{"calls": [{"tool": "<exact tool name>", "args": {...}}], '
+    '"insufficient": null}\n'
+    "Rules:\n"
+    "- Use ONLY tool names from the catalogue, exactly as written, including "
+    "the server prefix.\n"
+    "- Prefer the narrowest tool that answers the question. A tool returning "
+    "one section beats one returning a whole document.\n"
+    "- Choose at most 3 calls. Fewer is better.\n"
+    "- If NO available tool can answer the question, return an EMPTY `calls` "
+    "list and set `insufficient` to one sentence naming the missing data.\n"
+    "- Do NOT pick a tool because its name sounds related. A tool that returns "
+    "the wrong kind of data produces a confident wrong answer, which is worse "
+    "than admitting the gap. Ask: would this tool's OUTPUT actually contain "
+    "the answer?\n"
+    "- Read the catalogue to see what IS covered; do not assume. What is NOT "
+    "covered anywhere: share prices, market capitalisation, valuation "
+    "multiples, analyst estimates, and peer or competitor data. A question "
+    "needing those is insufficient no matter how the catalogue reads.\n"
+    "- Anything listed under WHAT IS ALREADY AVAILABLE has been fetched "
+    "already. Do not spend a call re-fetching it."
+)
 
 ROUTE_SYSTEM = (
     "You choose which sections of an SEC filing are needed to answer a question. "
@@ -150,6 +176,74 @@ def choose_sections(
 # cost a whole answer. The guardrail caught it cleanly -- the limit was wrong,
 # not the detection.
 ANSWER_MAX_TOKENS = 8000
+
+
+def plan_evidence(
+    llm: LLMClient,
+    question: Question,
+    catalogue: dict,
+    context: str = "",
+    limit: int = 3,
+) -> tuple[list[dict], str | None]:
+    """One bounded call: which tools answer this question?
+
+    Returns (validated calls, insufficient-reason). Calls naming a tool that
+    does not exist are dropped -- the catalogue is the ground truth, not the
+    model's memory of it.
+
+    The catalogue is cheap: 3,770 tokens for 28 tools across two servers,
+    against 13,000-28,000 for a single filing section. Deciding what to read
+    costs far less than reading it.
+    """
+    if not catalogue:
+        return [], "no tools are available"
+
+    menu = "\n".join(
+        json.dumps(
+            {
+                "tool": name,
+                "description": (spec.description or "").strip()[:220],
+                "required": spec.required,
+                "properties": list(spec.input_schema.get("properties") or {}),
+            }
+        )
+        for name, spec in sorted(catalogue.items())
+    )
+    user = f"QUESTION: {question.question}\n"
+    if context:
+        user += f"\nWHAT IS ALREADY AVAILABLE:\n{context}\n"
+    user += f"\nTOOL CATALOGUE:\n{menu}"
+
+    try:
+        data = llm.complete(system=PLAN_SYSTEM, user=user, max_tokens=800).json()
+    except LLMError as e:
+        log.warning("planning failed for %s: %s", question.id, e)
+        return [], None                   # fail closed; caller decides
+
+    insufficient = data.get("insufficient")
+    calls: list[dict] = []
+    for entry in data.get("calls") or []:
+        if not isinstance(entry, dict):
+            continue
+        tool = str(entry.get("tool") or "")
+        if tool not in catalogue:
+            log.warning("planner named a tool that does not exist: %r", tool)
+            continue
+        args = entry.get("args")
+        missing = [r for r in catalogue[tool].required if r not in (args or {})]
+        if missing:
+            log.warning("planner omitted required args %s for %s", missing, tool)
+            continue
+        candidate = {"tool": tool, "args": dict(args or {})}
+        if candidate in calls:
+            # Planners repeat themselves; a duplicate call costs budget and
+            # adds a second identical evidence block.
+            log.warning("dropped duplicate planned call to %s", tool)
+            continue
+        calls.append(candidate)
+        if len(calls) >= limit:
+            break
+    return calls, (str(insufficient) if insufficient else None)
 
 
 def answer_question(

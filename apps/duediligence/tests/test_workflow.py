@@ -18,6 +18,9 @@ class _NoMcp:
     def call(self, name: str, **kw: object) -> dict:
         raise AssertionError(f"unexpected MCP call: {name}")
 
+    def list_tools(self, *, refresh: bool = False) -> dict:
+        return {}
+
     def __enter__(self) -> Self:
         return self
 

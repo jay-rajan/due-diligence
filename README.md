@@ -168,6 +168,65 @@ The app compiles in no knowledge of those five tools — it asks at runtime.
 Transport is a deployment detail: `--mcp-endpoint` swaps a spawned subprocess
 for a deployed server, and nothing above the client changes.
 
+## Multiple MCP servers
+
+The app talks to several servers at once. Tools are namespaced by server, so
+two servers publishing `get_company_facts` both stay available and the planner
+can choose:
+
+```bash
+export DUEDILIGENCE_MCP_SERVERS="sec=http://localhost:8080,edgar=http://localhost:9870"
+
+uv run sec-mcp-http                                       # ours
+uv tool install sec-edgar-mcp                             # a third-party one
+sec-edgar-mcp --transport streamable-http --port 9870
+```
+
+Third-party servers are installed as **isolated tools, never as dependencies**
+— `uv add` would put their code on the app's import path, which is exactly
+what `test_boundary.py` prevents.
+
+Steps 1–4 read from one named server (`sec.*`): they run identically for every
+company and must not depend on which other servers happen to be attached. Only
+step 5 plans across the whole catalogue.
+
+### What it buys
+
+`alignment` — *"are management's actions aligned with their stated
+priorities?"* — was answered from management describing themselves in MD&A.
+With a Form 4 server attached, the planner reaches for
+`edgar.analyze_insider_sentiment` and answers it from what executives did with
+their own money.
+
+### Saying no
+
+Questions no attached server can answer are reported as such rather than
+answered from the wrong source:
+
+```
+valuation  low  0 cited
+  open: No available data source covers this: valuation multiples such as
+        P/E ratio are not available in SEC filings or XBRL data
+```
+
+That also tells you which server to add next.
+
+### The denylist
+
+A third-party server has no reason to respect this workflow's context budget.
+Measured, same question and model:
+
+| evidence | citations | verbatim |
+|---|---|---|
+| 11,397 tokens (one section) | 11 | 10/11 |
+| 75,837 tokens (whole filing) | **1** | 1/1 |
+
+The wide answer also quoted a strategy line **not present in the filing** —
+recited from pretraining rather than read. The model handled 76K tokens without
+error in the same 15 seconds; it simply stopped reading. So bulk-text tools are
+excluded in favour of narrower equivalents, and the budget check is enforced
+regardless.
+
 ## MCP tools
 
 | Tool | Returns |
