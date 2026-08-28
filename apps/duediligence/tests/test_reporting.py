@@ -26,10 +26,20 @@ CITE = Evidence(source_type="filing_text", excerpt="We create platforms and appl
                 accession_number="0000950170-25-100235", source_url="https://sec.gov/x.htm")
 
 
-def report(**kw) -> AnalysisReport:
-    base = dict(company=COMPANY, years=3, generated_at=date(2026, 8, 28),
-                filings_examined=[FILING])
-    return AnalysisReport(**{**base, **kw})
+def report(
+    results: list[QuestionResult] | None = None,
+    financials: FinancialSnapshot | None = None,
+) -> AnalysisReport:
+    """Explicit parameters rather than **kwargs: a dict splat erases the types
+    and the checker cannot tell `years` from `results`."""
+    return AnalysisReport(
+        company=COMPANY,
+        years=3,
+        generated_at=date(2026, 8, 28),
+        filings_examined=[FILING],
+        results=results or [],
+        financials=financials,
+    )
 
 
 def test_renders_without_results():
@@ -41,7 +51,7 @@ def test_renders_without_results():
 def test_question_sections_carry_conclusion_and_confidence():
     r = QuestionResult(id="moat", question="Q?", conclusion="It has scale.",
                        confidence="medium", evidence=[CITE])
-    out = render_markdown(report(results=[r]))
+    out = render_markdown(report([r]))
     assert "## 1. Moat" in out
     assert "It has scale." in out
     assert "**Confidence: medium**" in out
@@ -49,7 +59,7 @@ def test_question_sections_carry_conclusion_and_confidence():
 
 def test_every_citation_carries_its_provenance():
     """A quote without its filing, date, section and accession is not evidence."""
-    out = render_markdown(report(results=[
+    out = render_markdown(report([
         QuestionResult(id="a", question="Q?", conclusion="C", evidence=[CITE])
     ]))
     for expected in ("10-K", "2025-07-30", "MD&A", "0000950170-25-100235"):
@@ -59,14 +69,14 @@ def test_every_citation_carries_its_provenance():
 def test_rejected_citations_are_announced_at_the_top():
     """A reader must know the model claimed sources it could not back, even
     though those claims never reached the page."""
-    out = render_markdown(report(results=[
+    out = render_markdown(report([
         QuestionResult(id="a", question="Q?", conclusion="C", rejected_citations=2)
     ]))
     assert "2 citation(s) were rejected" in out.split("## 1.")[0]
 
 
 def test_a_failed_question_says_so_instead_of_looking_empty():
-    out = render_markdown(report(results=[
+    out = render_markdown(report([
         QuestionResult(id="risks", question="Q?", conclusion="",
                        error="the model returned an empty conclusion")
     ]))
@@ -120,14 +130,14 @@ def test_rendering_is_deterministic():
     """The same report must render identically. A due-diligence artefact that
     changes between runs is not an audit trail -- which is why this step has no
     LLM in it."""
-    r = report(results=[QuestionResult(id="a", question="Q?", conclusion="C",
+    r = report([QuestionResult(id="a", question="Q?", conclusion="C",
                                        evidence=[CITE])])
     assert render_markdown(r) == render_markdown(r)
 
 
 def test_long_quotes_are_truncated_on_a_word_boundary():
     long = Evidence(source_type="filing_text", excerpt="word " * 200)
-    out = render_markdown(report(results=[
+    out = render_markdown(report([
         QuestionResult(id="a", question="Q?", conclusion="C", evidence=[long])
     ]))
     assert "…" in out

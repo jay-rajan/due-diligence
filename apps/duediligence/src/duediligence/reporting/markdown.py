@@ -55,12 +55,12 @@ def _header(r: AnalysisReport) -> str:
     if rejected:
         # Prominent on purpose. A reader must know the model claimed sources it
         # could not back, even though those claims never reached the page.
-        lines += [
+        warning = (
             f"> **{rejected} citation(s) were rejected** as unverifiable against "
             f"the filings and are not shown. Conclusions resting on them are "
-            f"weaker than their stated confidence suggests.",
-            "",
-        ]
+            f"weaker than their stated confidence suggests."
+        )
+        lines += [warning, ""]
     return "\n".join(lines)
 
 
@@ -114,11 +114,13 @@ def _financials(r: AnalysisReport) -> str:
     head = "| Metric | " + " | ".join(f"FY{y}" for y in years) + " |"
     rule = "|---|" + "---|" * len(years)
     rows = [_metric_row(s, years) for s in sorted(fin.series, key=lambda s: s.metric)]
-    out = ["## Financial Snapshot", "", head, rule, *rows, "", "_Figures in millions USD."]
-    if any(s.metric == "free_cash_flow" and s.available for s in fin.series):
-        out[-1] += " Free cash flow is derived as operating cash flow minus capital"
-        out[-1] += " expenditures; it is not a GAAP measure and has no XBRL tag."
-    out[-1] += "_"
+    note = "_Figures in millions USD."
+    if any(x.metric == "free_cash_flow" and x.available for x in fin.series):
+        note += (
+            " Free cash flow is derived as operating cash flow minus capital "
+            "expenditures; it is not a GAAP measure and has no XBRL tag."
+        )
+    out = ["## Financial Snapshot", "", head, rule, *rows, "", note + "_"]
     return "\n".join(out) + "\n"
 
 
