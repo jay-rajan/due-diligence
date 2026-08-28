@@ -21,9 +21,6 @@ class FakeClient:
         self.calls.append((name, kw))
         return {"ok": name}
 
-    def close(self):
-        return None
-
     def __enter__(self):
         return self
 

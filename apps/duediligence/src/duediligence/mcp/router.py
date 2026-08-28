@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Self
 
-from .client import McpError, SecMcpClient, ToolSpec
+from .client import McpCaller, McpError, SecMcpClient, ToolSpec
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,10 @@ class McpRouter:
     ):
         if not servers:
             raise McpError("no MCP servers configured")
-        self.clients = {
+        # Typed against the protocol, not SecMcpClient: the router needs
+        # list_tools and call, and saying so is what lets a test drive it
+        # without a server. Same lesson as Workflow, one layer down.
+        self.clients: dict[str, McpCaller] = {
             name: SecMcpClient(endpoint, trace=trace) for name, endpoint in servers.items()
         }
         self.denylist = DEFAULT_DENYLIST if denylist is None else denylist
@@ -69,7 +72,7 @@ class McpRouter:
 
     def __exit__(self, *exc: object) -> None:
         for c in self.clients.values():
-            c.close()
+            c.__exit__(None, None, None)
 
     # ── discovery ────────────────────────────────────────────────────
     def list_tools(self, *, refresh: bool = False) -> dict[str, ToolSpec]:
