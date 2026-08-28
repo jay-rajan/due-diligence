@@ -103,6 +103,7 @@ class WorkflowState:
     financials: FinancialSnapshot | None = None
     tocs: dict[str, list[dict]] = field(default_factory=dict)
     """accession number -> [{anchor, label}]. Cheap; the sections are not."""
+    report_path: Path | None = None
     evidence: dict[str, list] = field(default_factory=dict)
     """question id -> numbered evidence items."""
     results: list[QuestionResult] = field(default_factory=list)
@@ -337,6 +338,33 @@ class Workflow:
                     log.warning("dropping citation to unknown filing %s", e.accession_number)
                     bucket.remove(e)
 
+    def _step_render_report(self) -> None:
+        """Deterministic. No LLM -- see reporting/markdown.py for why."""
+        from pathlib import Path
+
+        from .reporting.markdown import default_path, render_markdown
+
+        report = self._build_report()
+        text = render_markdown(report)
+        out = self.request.output_path or Path(
+            default_path(self.request.ticker, report.generated_at)
+        )
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text)
+        self.state.report_path = out
+        log.info("wrote %s (%d bytes)", out, len(text))
+
+    def _build_report(self) -> AnalysisReport:
+        assert self.state.company is not None
+        return AnalysisReport(
+            company=self.state.company,
+            years=self.request.years,
+            generated_at=datetime.now(tz=UTC).date(),
+            results=self.state.results,
+            financials=self.state.financials,
+            filings_examined=self.state.filings,
+        )
+
     def run(self) -> AnalysisReport:
         for step in PIPELINE:
             handler = getattr(self, f"_step_{step.key}", None)
@@ -347,12 +375,4 @@ class Workflow:
                 )
             log.info("step: %s", step.name)
             handler()
-        assert self.state.company is not None
-        return AnalysisReport(
-            company=self.state.company,
-            years=self.request.years,
-            generated_at=datetime.now(tz=UTC).date(),  # explicit tz: report dates must not drift
-            results=self.state.results,
-            financials=self.state.financials,
-            filings_examined=self.state.filings,
-        )
+        return self._build_report()

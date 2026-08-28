@@ -1,18 +1,17 @@
-__pycache__/
-*.py[oc]
-.venv/
-dist/
-build/
-*.egg-info
-.pytest_cache/
-.ruff_cache/
 
-# SEC response cache -- large and regenerable
-.cache/
+!.env.example
 # Generated reports
-reports/
-
+# SEC response cache -- large and regenerable
 # Secrets
+*.egg-info
+*.py[oc]
+.cache/
 .env
 .env.*
-!.env.example
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+build/
+dist/
+reports/

@@ -139,6 +139,8 @@ uv run sec-mcp-http                              # terminal 1
 uv run duediligence analyze MSFT --plan          # terminal 2: pipeline only
 uv run duediligence analyze MSFT --years 3
 uv run duediligence analyze MSFT --mcp-trace     # show the protocol traffic
+uv run duediligence analyze MSFT --llm-trace     # show prompts, tokens, finish_reason
+uv run duediligence analyze MSFT -o report.md    # writes reports/MSFT-<date>.md by default
 uv run duediligence analyze AAPL --mcp-endpoint http://sec.internal:8080
 ```
 
@@ -190,8 +192,8 @@ if one façade gains a capability the other lacks.
 | 3 | MCP server, REST façade, deployability | done |
 | 3 | MCP **client** in the app | done |
 | 4 | XBRL company facts, normalised metrics | done |
-| 5 | LLM question answering with evidence | next |
-| 6 | Markdown report | |
+| 5 | LLM question answering with verified evidence | done |
+| 6 | Markdown report | done |
 
 ## Tests
 

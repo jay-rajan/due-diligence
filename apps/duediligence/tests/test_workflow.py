@@ -48,20 +48,16 @@ def test_plan_reports_every_step():
     assert all(isinstance(ready, bool) for _, ready in plan)
 
 
-def test_run_stops_at_the_first_unimplemented_step():
-    """Milestones 1-3 implemented the first three steps, so the run now reaches
-    company_facts before stopping. This test tracks that boundary deliberately:
-    when milestone 4 lands it should fail and be moved on."""
+def test_every_step_is_implemented():
+    """Milestone 6 completes the pipeline. Nothing is pending any more, so a
+    missing implementation from here on is a regression, not a milestone."""
     wf = make()
-    pending = [s for s in PIPELINE if not wf.implemented(s)]
-    assert pending[0].key == "render_report"
-    assert pending[0].milestone == 6
+    assert [s.key for s in PIPELINE if not wf.implemented(s)] == []
 
 
-def test_implemented_steps_are_the_ones_milestones_1_to_3_delivered():
+def test_the_pipeline_is_exactly_these_eight_steps():
     wf = make()
-    done = [s.key for s in PIPELINE if wf.implemented(s)]
-    assert done == [
+    assert [s.key for s in PIPELINE if wf.implemented(s)] == [
         "resolve_company", "list_filings", "fetch_filings", "company_facts",
-        "build_evidence", "run_questions", "validate_citations",
+        "build_evidence", "run_questions", "validate_citations", "render_report",
     ]
