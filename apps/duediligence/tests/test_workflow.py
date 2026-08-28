@@ -1,5 +1,7 @@
 """The pipeline is the contract: fixed, ordered, and not chosen by a model."""
 
+from typing import Self
+
 from duediligence.config import Settings
 from duediligence.models import Question
 from duediligence.workflow import PIPELINE, AnalysisRequest, Workflow
