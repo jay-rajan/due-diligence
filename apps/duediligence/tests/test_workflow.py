@@ -10,10 +10,17 @@ QUESTIONS = [Question(id="business", question="What does it do?")]
 
 class _NoMcp:
     """Keeps Workflow construction from spawning a real server in tests that
-    only inspect the pipeline."""
+    only inspect the pipeline. Satisfies McpCaller, so the type checker accepts
+    it where the real client goes -- which is the point of the protocol."""
 
-    def call(self, name, **kw):
+    def call(self, name: str, **kw: object) -> dict:
         raise AssertionError(f"unexpected MCP call: {name}")
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
 
 
 def make() -> Workflow:

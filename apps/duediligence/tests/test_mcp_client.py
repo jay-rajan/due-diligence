@@ -77,15 +77,18 @@ def make(mcp=None, years=5) -> Workflow:
 def test_resolve_company_maps_the_tool_result():
     wf = make()
     wf._step_resolve_company()
-    assert wf.state.company.cik == "0000789019"
-    assert wf.state.company.name == "MICROSOFT CORP"
+    company = wf.state.company
+    assert company is not None
+    assert company.cik == "0000789019"
+    assert company.name == "MICROSOFT CORP"
 
 
 def test_list_filings_passes_the_requested_window():
-    wf = make(years=3)
+    fake = FakeMcp()
+    wf = make(fake, years=3)
     wf._step_resolve_company()
     wf._step_list_filings()
-    name, kwargs = wf.mcp.calls[-1]
+    name, kwargs = fake.calls[-1]
     assert name == "list_filings"
     assert kwargs["years"] == 3 and kwargs["form"] == "10-K"
 
@@ -95,6 +98,7 @@ def test_list_filings_parses_dates():
     wf._step_resolve_company()
     wf._step_list_filings()
     f = wf.state.filings[0]
+    assert f.report_date is not None
     assert f.filing_date.year == 2025 and f.report_date.month == 6
 
 
@@ -109,11 +113,12 @@ def test_no_filings_is_an_error_not_an_empty_report():
 def test_fetch_filings_gets_tocs_not_documents():
     """The capability boundary, asserted: the workflow must never ask for a
     filing body. TOCs are 580-2,107 tokens; filings are 52,000-294,303."""
-    wf = make()
+    fake = FakeMcp()
+    wf = make(fake)
     wf._step_resolve_company()
     wf._step_list_filings()
     wf._step_fetch_filings()
-    asked = {name for name, _ in wf.mcp.calls}
+    asked = {name for name, _ in fake.calls}
     assert "get_filing_toc" in asked
     assert "get_filing_section" not in asked  # that is milestone 5's job
     assert wf.state.tocs["0000950170-25-100235"][0]["label"] == "Business"

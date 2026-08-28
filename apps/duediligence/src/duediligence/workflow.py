@@ -24,7 +24,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from .config import Settings
-from .mcp import McpError, SecMcpClient
+from .mcp import McpCaller, McpError, SecMcpClient
 from .models import (
     AnalysisReport,
     Company,
@@ -110,14 +110,15 @@ class Workflow:
         request: AnalysisRequest,
         settings: Settings,
         questions: list[Question],
-        mcp: SecMcpClient | None = None,
+        mcp: McpCaller | None = None,
     ):
         self.request = request
         self.settings = settings
         self.questions = questions
         self.state = WorkflowState()
-        # Injectable so tests can drive the workflow without a subprocess.
-        self.mcp = mcp or SecMcpClient(endpoint=request.mcp_endpoint, trace=request.mcp_trace)
+        # Typed as McpCaller, not SecMcpClient: the workflow needs one method,
+        # and saying so is what lets a test drive it without a subprocess.
+        self.mcp: McpCaller = mcp or SecMcpClient(endpoint=request.mcp_endpoint, trace=request.mcp_trace)
 
     # ── introspection ────────────────────────────────────────────────
     def implemented(self, step: Step) -> bool:

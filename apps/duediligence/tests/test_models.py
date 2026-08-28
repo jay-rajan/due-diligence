@@ -16,7 +16,9 @@ def test_question_result_minimal():
 def test_question_result_rejects_invented_confidence():
     """No '83/100'. Confidence is a three-level scale or it is invalid."""
     with pytest.raises(ValidationError):
-        QuestionResult(id="a", question="Q?", conclusion="C", confidence="83/100")
+        # pyrefly: ignore[bad-argument-type]  -- invalid on purpose; that is
+        # the assertion. The type checker agreeing is the point.
+        QuestionResult(id="a", question="Q?", conclusion="C", confidence="83/100")  # type: ignore[arg-type]
 
 
 def test_question_result_from_llm_json():
@@ -48,7 +50,8 @@ def test_malformed_llm_response_raises_validation_error():
 
 def test_evidence_requires_excerpt():
     with pytest.raises(ValidationError):
-        Evidence(source_type="filing_text")
+        # pyrefly: ignore[missing-argument]  -- omitted on purpose.
+        Evidence(source_type="filing_text")  # type: ignore[call-arg]
 
 
 def test_metric_series_reports_unavailable_without_crashing():

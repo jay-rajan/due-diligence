@@ -27,7 +27,7 @@ import logging
 import os
 import shutil
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, Protocol, Self, runtime_checkable
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,25 @@ DEFAULT_HTTP_PATH = "/mcp"
 
 class McpError(Exception):
     """Any failure reaching or using the MCP server."""
+
+
+@runtime_checkable
+class McpCaller(Protocol):
+    """What the workflow actually needs: one method.
+
+    Depending on this rather than on SecMcpClient keeps the workflow testable
+    without a subprocess, and states the real coupling -- the workflow does not
+    care about transports, sessions or discovery, only that it can invoke a
+    named tool and get structured data back.
+    """
+
+    def call(self, name: str, **arguments: Any) -> dict[str, Any]: ...
+
+    # The caller owns the session lifetime -- one subprocess for a whole run,
+    # not one per tool call. See SecMcpClient._open for why that matters.
+    def __enter__(self) -> Any: ...
+
+    def __exit__(self, *exc: object) -> None: ...
 
 
 @dataclass(frozen=True)

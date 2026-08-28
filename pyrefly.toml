@@ -1,0 +1,25 @@
+# One config for the whole workspace.
+#
+# Pyrefly does not read VS Code's "Python: Select Interpreter" setting -- it has
+# its own resolution -- so without this it auto-detects and picks up whichever
+# venv was active when the editor started. On a machine with a globally
+# auto-activated venv that means fastmcp, django and httpx are all reported as
+# missing modules.
+#
+# The workspace shares one .venv (uv resolves both members together), so one
+# pinned interpreter covers apps/ and servers/ alike.
+python-interpreter-path = ".venv/bin/python"
+
+project-includes = ["apps", "servers"]
+project-excludes = [
+    "**/.venv/**",
+    "**/.cache/**",
+    "**/__pycache__/**",
+    "**/build/**",
+    "**/dist/**",
+]
+
+# servers/sec is a Django project whose modules (config, sec_service, mcp_face)
+# are imported as top-level names, not from a src/ dir. Pyrefly needs that on
+# the search path or every intra-server import looks unresolved.
+search-path = ["servers/sec", "apps/duediligence/src"]
