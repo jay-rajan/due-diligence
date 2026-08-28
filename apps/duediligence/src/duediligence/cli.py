@@ -67,6 +67,9 @@ def analyze(
     mcp_trace: Annotated[
         bool, typer.Option("--mcp-trace", help="Print MCP protocol traffic.")
     ] = False,
+    llm_trace: Annotated[
+        bool, typer.Option("--llm-trace", help="Print LLM prompts, usage and replies.")
+    ] = False,
 ) -> None:
     """Analyse a company against a set of investment questions."""
     ticker = ticker.upper()
@@ -90,6 +93,7 @@ def analyze(
         refresh_cache=refresh_cache,
         mcp_endpoint=mcp_endpoint,
         mcp_trace=mcp_trace,
+        llm_trace=llm_trace,
     )
     wf = Workflow(request, settings, qs)
 
@@ -126,6 +130,23 @@ def _report_progress(wf: Workflow) -> None:
     if st.tocs:
         total = sum(len(v) for v in st.tocs.values())
         console.print(f"[green]sections[/green] {total} across {len(st.tocs)} filings")
+    if st.results:
+        console.print()
+        for r in st.results:
+            mark = "[red]![/red]" if r.error else f"[dim]{r.confidence}[/dim]"
+            console.print(f"[bold]{r.id}[/bold] {mark}  {r.conclusion[:150] or r.error}")
+            bits = [
+                f"{len(r.evidence)} cited",
+                f"{len(r.counter_evidence)} counter",
+                f"{len(r.unanswered)} open",
+            ]
+            console.print(f"  [dim]{' · '.join(bits)}[/dim]")
+            if r.rejected_citations:
+                # Loud on purpose: the model claimed sources it could not back.
+                console.print(
+                    f"  [red]{r.rejected_citations} citation(s) rejected as "
+                    f"unverifiable[/red]"
+                )
     if st.financials:
         fin = st.financials
         ok = [s for s in fin.series if s.available]

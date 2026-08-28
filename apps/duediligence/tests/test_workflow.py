@@ -54,11 +54,14 @@ def test_run_stops_at_the_first_unimplemented_step():
     when milestone 4 lands it should fail and be moved on."""
     wf = make()
     pending = [s for s in PIPELINE if not wf.implemented(s)]
-    assert pending[0].key == "build_evidence"
-    assert pending[0].milestone == 5
+    assert pending[0].key == "render_report"
+    assert pending[0].milestone == 6
 
 
 def test_implemented_steps_are_the_ones_milestones_1_to_3_delivered():
     wf = make()
     done = [s.key for s in PIPELINE if wf.implemented(s)]
-    assert done == ["resolve_company", "list_filings", "fetch_filings", "company_facts"]
+    assert done == [
+        "resolve_company", "list_filings", "fetch_filings", "company_facts",
+        "build_evidence", "run_questions", "validate_citations",
+    ]

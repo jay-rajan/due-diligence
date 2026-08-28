@@ -111,6 +111,10 @@ class QuestionResult(BaseModel):
     error: str | None = None
     """Set when this question could not be answered. One failed question must
     not abort the other six."""
+    rejected_citations: int = 0
+    """How many citations failed verification. Kept in the result rather than
+    only in the log: how often a model fabricates on a given filing is the most
+    useful reliability signal this tool produces."""
 
 
 class FinancialSnapshot(BaseModel):

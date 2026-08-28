@@ -23,7 +23,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from .analysis import EvidenceItem, answer_question, choose_sections, metrics_evidence
 from .config import Settings
+from .llm import LLMClient, make_llm
 from .mcp import McpCaller, McpError, SecMcpClient
 from .models import (
     AnalysisReport,
@@ -84,6 +86,11 @@ class AnalysisRequest:
     mcp_endpoint: str | None = None
     """Base URL of a RUNNING MCP server. The app never spawns one."""
     mcp_trace: bool = False
+    llm_trace: bool = False
+    max_evidence_tokens: int = 30_000
+    """Hard ceiling on evidence per question. With user-written questions you
+    cannot predict how much a router will want, so the budget is enforced
+    rather than assumed."""
 
 
 @dataclass
@@ -96,7 +103,8 @@ class WorkflowState:
     financials: FinancialSnapshot | None = None
     tocs: dict[str, list[dict]] = field(default_factory=dict)
     """accession number -> [{anchor, label}]. Cheap; the sections are not."""
-    evidence_context: str | None = None
+    evidence: dict[str, list] = field(default_factory=dict)
+    """question id -> numbered evidence items."""
     results: list[QuestionResult] = field(default_factory=list)
 
 
@@ -111,6 +119,7 @@ class Workflow:
         settings: Settings,
         questions: list[Question],
         mcp: McpCaller | None = None,
+        llm: LLMClient | None = None,
     ):
         self.request = request
         self.settings = settings
@@ -119,6 +128,9 @@ class Workflow:
         # Typed as McpCaller, not SecMcpClient: the workflow needs one method,
         # and saying so is what lets a test drive it without a subprocess.
         self.mcp: McpCaller = mcp or SecMcpClient(endpoint=request.mcp_endpoint, trace=request.mcp_trace)
+        # Lazy: the LLM is only needed from step 5 onward, and a --plan run
+        # must not require an API key.
+        self._llm: LLMClient | None = llm
 
     # ── introspection ────────────────────────────────────────────────
     def implemented(self, step: Step) -> bool:
@@ -229,6 +241,101 @@ class Workflow:
 
         years = sorted({p.fiscal_year for s in series_list for p in s.points})
         self.state.financials = FinancialSnapshot(fiscal_years=years, series=series_list)
+
+    @property
+    def llm(self) -> LLMClient:
+        if self._llm is None:
+            self._llm = make_llm(
+                self.settings, self.request.model, trace=self.request.llm_trace
+            )
+        return self._llm
+
+    def _step_build_evidence(self) -> None:
+        """Assemble numbered, provenance-stamped evidence for each question.
+
+        Routing happens here: one cheap LLM call per question over the table of
+        contents, then the chosen sections are fetched. The metrics go to every
+        question because they are ~300 tokens and often relevant.
+        """
+        assert self.state.company is not None
+        ticker = self.state.company.ticker
+        base = metrics_evidence(self.state.financials)
+        # Sections come from the most recent filing. Multi-year section
+        # comparison (for "which risks increased") is a later concern; the
+        # metrics already span every year.
+        latest = self.state.filings[0] if self.state.filings else None
+        toc = self.state.tocs.get(latest.accession_number, []) if latest else []
+
+        for q in self.questions:
+            items = list(base)
+            n = len(items) + 1
+            anchors = choose_sections(self.llm, q, toc) if (latest and toc) else []
+            if latest is None:
+                self.state.evidence[q.id] = items
+                continue
+            spent = 0
+            for anchor in anchors:
+                remaining = self.request.max_evidence_tokens - spent
+                if remaining < 1000:
+                    log.warning("evidence budget exhausted for %s", q.id)
+                    break
+                try:
+                    sec = self.mcp.call(
+                        "get_filing_section",
+                        ticker=ticker,
+                        accession_number=latest.accession_number,
+                        anchor=anchor,
+                        max_tokens=min(remaining, 12_000),
+                    )
+                except McpError as e:
+                    log.warning("could not fetch %s for %s: %s", anchor, q.id, e)
+                    continue
+                spent += sec.get("estimated_tokens", 0)
+                items.append(
+                    EvidenceItem(
+                        id=f"E{n}",
+                        kind="filing_text",
+                        text=sec["text"],
+                        filing_type=latest.form,
+                        filing_date=str(latest.filing_date),
+                        accession_number=latest.accession_number,
+                        section=sec.get("label"),
+                        source_url=latest.url,
+                    )
+                )
+                n += 1
+            self.state.evidence[q.id] = items
+
+    def _step_run_questions(self) -> None:
+        """One LLM call per question. Questions are independent, so they run
+        concurrently -- the pipeline stays sequential, only this fan-out is
+        parallel."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(q: Question) -> QuestionResult:
+            return answer_question(self.llm, q, self.state.evidence.get(q.id, []))
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.state.results = list(pool.map(one, self.questions))
+
+    def _step_validate_citations(self) -> None:
+        """Deterministic. Every citation must resolve to a filing we actually
+        retrieved, or an XBRL fact we actually fetched.
+
+        answer_question already drops ids that were never in the evidence. This
+        is the second gate: a citation naming an accession number outside the
+        set we examined is dropped too.
+        """
+        known = {f.accession_number for f in self.state.filings}
+        for r in self.state.results:
+            for bucket in (r.evidence, r.counter_evidence):
+                bad = [
+                    e for e in bucket
+                    if e.accession_number and e.accession_number not in known
+                ]
+                for e in bad:
+                    log.warning("dropping citation to unknown filing %s", e.accession_number)
+                    bucket.remove(e)
 
     def run(self) -> AnalysisReport:
         for step in PIPELINE:

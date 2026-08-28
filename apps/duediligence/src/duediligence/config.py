@@ -11,6 +11,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV_PREFIX = "DUEDILIGENCE_"
+
+# An OPEN-WEIGHT model on purpose: the same weights run locally on MLX
+# (mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit) if you want to drop the
+# hosted dependency. Benchmarked against five alternatives on this exact task
+# -- cited analysis of a real Risk Factors section -- and it was the fastest
+# with full evidence coverage and no fabricated ids. NOT the Coder variant:
+# that is tuned for agentic coding and was 2.5x slower here.
+DEFAULT_MODEL = "qwen/qwen3-30b-a3b-instruct-2507"
 DEFAULT_CACHE = Path(".cache/duediligence")
 
 
@@ -68,7 +76,11 @@ class Settings:
     # LLM -- any OpenAI-compatible endpoint
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_api_key: str | None = None
-    llm_model: str = "qwen/qwen3-coder-30b-a3b-instruct"
+    llm_model: str = DEFAULT_MODEL
+    llm_temperature: float = 0.0
+    """Deterministic by default. This is extraction and analysis, not writing:
+    the same filing should yield the same answer. Raise it only if a model
+    degenerates into repetition, which some do at 0."""
 
     @classmethod
     def from_env(cls, *, load_dotenv: bool = True) -> Settings:
@@ -98,5 +110,6 @@ class Settings:
                 f"{ENV_PREFIX}LLM_BASE_URL", "https://openrouter.ai/api/v1"
             ),
             llm_api_key=os.environ.get(f"{ENV_PREFIX}LLM_API_KEY") or None,
-            llm_model=os.environ.get(f"{ENV_PREFIX}LLM_MODEL", "qwen/qwen3-coder-30b-a3b-instruct"),
+            llm_temperature=float(os.environ.get(f"{ENV_PREFIX}LLM_TEMPERATURE") or 0.0),
+            llm_model=os.environ.get(f"{ENV_PREFIX}LLM_MODEL", DEFAULT_MODEL),
         )
