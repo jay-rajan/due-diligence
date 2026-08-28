@@ -103,8 +103,11 @@ def analyze(
         with wf.mcp:  # one MCP session for the whole run
             wf.run()
     except StepPending as e:
-        err.print(f"\n[yellow]stopped[/yellow] {e}")
+        # Progress FIRST, then why we stopped. The stop message went to stderr
+        # while progress went to stdout, and the different buffering printed
+        # them in the opposite order to the one things happened in.
         _report_progress(wf)
+        console.print(f"\n[yellow]stopped[/yellow] {e}")
         raise typer.Exit(2) from None
     except McpError as e:
         _fail(str(e))

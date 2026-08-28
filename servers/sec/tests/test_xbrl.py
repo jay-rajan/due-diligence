@@ -181,3 +181,63 @@ def test_a_current_metric_is_unaffected_by_the_anchor():
     f = facts(NetIncomeLoss=[fact(y, 1e9) for y in range(2019, 2026)])
     s = series(f, "net_income", years=3, through=2025)
     assert [p["fiscal_year"] for p in s["points"]] == [2023, 2024, 2025]
+
+
+# ── the fiscal-year bug ───────────────────────────────────────────────
+def dur(start, end, val, filed, fy):
+    """A duration fact. `fy` is the FILING's year, deliberately misleading."""
+    return {"start": start, "end": end, "val": val, "form": "10-K", "fp": "FY",
+            "filed": filed, "fy": fy, "accn": f"a-{fy}"}
+
+
+def test_comparatives_in_one_filing_are_not_collapsed():
+    """A 10-K carries two or three prior years, ALL stamped with the filing's
+    fiscal year. NVIDIA's 10-K filed 2022-03-18 has FY2022, FY2021 and FY2020
+    revenue every one tagged fy=2022. Keying on `fy` produced a table where
+    FY2026 showed FY2024's number.
+    """
+    f = {"Revenues": {"units": {"USD": [
+        dur("2021-02-01", "2022-01-30", 26.9e9, "2022-03-18", 2022),
+        dur("2020-01-27", "2021-01-31", 16.7e9, "2022-03-18", 2022),
+        dur("2019-01-28", "2020-01-26", 10.9e9, "2022-03-18", 2022),
+    ]}}}
+    pts = {p["fiscal_year"]: p["value"] for p in series(f, "revenue", 5)["points"]}
+    assert pts == {2022: 26.9e9, 2021: 16.7e9, 2020: 10.9e9}
+
+
+def test_fiscal_year_comes_from_the_period_end():
+    """NVDA's FY2024 ends 2024-01-28; Microsoft's FY2025 ends 2025-06-30. The
+    calendar year of the end date is how companies label their own years."""
+    f = {"Revenues": {"units": {"USD": [
+        dur("2023-01-30", "2024-01-28", 60.9e9, "2024-02-21", 2024),
+    ]}}}
+    assert series(f, "revenue", 1)["points"][0]["fiscal_year"] == 2024
+
+
+def test_quarterly_facts_stamped_fy_are_rejected():
+    """fp == 'FY' is not sufficient: SEC carries sub-annual figures with it.
+    NVDA has a 2019-10-28 to 2020-01-26 entry marked fp=FY."""
+    f = {"Revenues": {"units": {"USD": [
+        dur("2019-01-28", "2020-01-26", 10.9e9, "2020-02-20", 2020),   # annual
+        dur("2019-10-28", "2020-01-26", 3.1e9, "2020-02-20", 2020),    # a quarter
+    ]}}}
+    pts = series(f, "revenue", 5)["points"]
+    assert len(pts) == 1 and pts[0]["value"] == 10.9e9
+
+
+def test_instant_facts_have_no_start_and_are_kept():
+    """Balance-sheet items are point-in-time and carry no start date."""
+    f = {"CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [
+        {"end": "2025-01-26", "val": 8.6e9, "form": "10-K", "fp": "FY",
+         "filed": "2025-02-26", "fy": 2025, "accn": "a-1"},
+    ]}}}
+    assert series(f, "cash", 1)["points"][0]["fiscal_year"] == 2025
+
+
+def test_a_restatement_still_wins_within_the_same_period():
+    """Later filings restate earlier years; the company's current view wins."""
+    f = {"Revenues": {"units": {"USD": [
+        dur("2023-01-30", "2024-01-28", 60.9e9, "2024-02-21", 2024),
+        dur("2023-01-30", "2024-01-28", 61.1e9, "2026-02-25", 2026),   # restated
+    ]}}}
+    assert series(f, "revenue", 1)["points"][0]["value"] == 61.1e9

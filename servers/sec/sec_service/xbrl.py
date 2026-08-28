@@ -86,12 +86,53 @@ class Point:
         }
 
 
-def _annual_points(facts: dict, tag: str) -> dict[int, Point]:
-    """Annual figures for one tag, keyed by fiscal year.
+MIN_ANNUAL_DAYS = 300
+MAX_ANNUAL_DAYS = 400
 
-    Filters to 10-K/FY entries. A fiscal year can appear several times -- the
-    original filing plus comparatives restated in later filings -- so the most
-    recently FILED value wins, which is the company's current view of it.
+
+def _fiscal_year(end: str) -> int:
+    """The calendar year the period ENDS in.
+
+    NOT the entry's `fy` field. `fy` is the fiscal year of the FILING, and a
+    10-K carries two or three comparative years all stamped with the filing's
+    year. NVIDIA's 10-K filed 2022-03-18 contains FY2022, FY2021 and FY2020
+    revenue -- every one of them tagged fy=2022. Keying on `fy` collapsed them
+    and produced a table where FY2026 showed FY2024's number.
+
+    Period end is unambiguous, and matches how companies label their own years:
+    NVDA's FY2024 ends 2024-01-28, Microsoft's FY2025 ends 2025-06-30.
+    """
+    return int(end[:4])
+
+
+def _is_annual(e: dict) -> bool:
+    """Reject sub-annual facts.
+
+    `fp == "FY"` is not sufficient: SEC carries quarterly figures stamped FY
+    (NVDA has a 2019-10-28 to 2020-01-26 entry with fp=FY). A duration fact must
+    actually span a year. Instant facts -- balance-sheet items like cash and
+    debt -- have no start date and are point-in-time by nature.
+    """
+    start, end = e.get("start"), e.get("end")
+    if not end:
+        return False
+    if not start:
+        return True                      # instant fact
+    from datetime import date
+
+    try:
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    except ValueError:
+        return False
+    return MIN_ANNUAL_DAYS <= days <= MAX_ANNUAL_DAYS
+
+
+def _annual_points(facts: dict, tag: str) -> dict[int, Point]:
+    """Annual figures for one tag, keyed by the fiscal year the period ENDS in.
+
+    A year can appear many times -- in its own 10-K and as a comparative in the
+    next two -- so the most recently FILED value wins, which is the company's
+    current view of it after any restatement.
     """
     node = facts.get(tag)
     if not node:
@@ -101,14 +142,17 @@ def _annual_points(facts: dict, tag: str) -> dict[int, Point]:
         for e in entries:
             if e.get("form") not in ("10-K", "10-K/A") or e.get("fp") != "FY":
                 continue
-            fy, val, filed = e.get("fy"), e.get("val"), e.get("filed") or ""
-            if fy is None or val is None:
+            if not _is_annual(e):
                 continue
+            val, filed, end = e.get("val"), e.get("filed") or "", e.get("end")
+            if val is None:
+                continue
+            fy = _fiscal_year(end)
             prev = best.get(fy)
             if prev is None or filed > prev[0]:
                 best[fy] = (
                     filed,
-                    Point(int(fy), float(val), unit, tag, e.get("accn"), e.get("end")),
+                    Point(fy, float(val), unit, tag, e.get("accn"), end),
                 )
     return {fy: p for fy, (_, p) in best.items()}
 
