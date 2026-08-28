@@ -78,10 +78,20 @@ def test_a_dead_server_degrades_rather_than_aborting():
     assert r.servers_available() == ["sec"]
 
 
-def test_all_servers_dead_is_an_error():
+def test_all_servers_dead_is_an_error_that_says_how_to_start_them():
     r = router(sec=FakeClient([], fail=True))
-    with pytest.raises(McpError, match="Are the servers running"):
+    with pytest.raises(McpError, match="no MCP server is reachable") as e:
         r.list_tools()
+    assert "uv run sec-mcp-http" in str(e.value)
+
+
+def test_an_unreachable_server_is_recorded_not_just_logged():
+    """A run that quietly lost its insider-data server produces a weaker
+    answer, and the reader has to be told."""
+    r = router(sec=FakeClient(["find_company"]), edgar=FakeClient([], fail=True))
+    r.list_tools()
+    assert "edgar" in r.unreachable
+    assert "server down" in r.unreachable["edgar"]
 
 
 def test_denylisted_tools_are_hidden_and_refused():

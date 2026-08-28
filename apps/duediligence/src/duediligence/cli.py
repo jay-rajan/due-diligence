@@ -105,6 +105,7 @@ def analyze(
 
     try:
         with wf.mcp:  # one MCP session for the whole run
+            _warn_unreachable(wf)
             wf.run()
     except StepPending as e:
         # Progress FIRST, then why we stopped. The stop message went to stderr
@@ -115,6 +116,32 @@ def analyze(
         raise typer.Exit(2) from None
     except McpError as e:
         _fail(str(e))
+
+
+def _warn_unreachable(wf: Workflow) -> None:
+    """Say which configured servers are missing, BEFORE the work starts.
+
+    A run that quietly lost a data source still produces a report, and the
+    reader has no way to tell it was working with less than intended.
+    """
+    router = wf.mcp
+    if not hasattr(router, "unreachable"):
+        return
+    try:
+        tools = router.list_tools()
+    except McpError as e:
+        _fail(str(e))
+    missing = getattr(router, "unreachable", {})
+    if missing:
+        for name, why in missing.items():
+            endpoint = getattr(router, "endpoints", {}).get(name, "?")
+            err.print(
+                f"[yellow]warning[/yellow] MCP server [bold]{name}[/bold] "
+                f"({endpoint}) is unreachable — continuing without its tools."
+            )
+            err.print(f"          [dim]{why}[/dim]")
+    available = sorted({n.split(".", 1)[0] for n in tools})
+    console.print(f"[dim]servers:[/dim]  {', '.join(available)} · {len(tools)} tools")
 
 
 def _report_progress(wf: Workflow) -> None:

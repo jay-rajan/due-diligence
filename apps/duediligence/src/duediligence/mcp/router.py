@@ -62,12 +62,31 @@ class McpRouter:
             name: SecMcpClient(endpoint, trace=trace) for name, endpoint in servers.items()
         }
         self.denylist = DEFAULT_DENYLIST if denylist is None else denylist
+        self.endpoints = dict(servers)
+        self.unreachable: dict[str, str] = {}
+        """Servers that were configured but could not be reached, with why.
+        Kept rather than only logged: a run that quietly lost its insider-data
+        server produces a weaker answer, and the reader has to be told."""
         self._tools: dict[str, ToolSpec] | None = None
 
     # ── lifecycle ────────────────────────────────────────────────────
     def __enter__(self) -> Self:
-        for c in self.clients.values():
-            c.__enter__()
+        """Open every session, tolerating the ones that fail.
+
+        Opening eagerly and letting one failure propagate defeated the whole
+        degrade-gracefully design: a missing third-party server aborted the run
+        before list_tools could skip it. A server that will not open is
+        recorded and dropped here, so the rest of the analysis proceeds.
+        """
+        for name, client in list(self.clients.items()):
+            try:
+                client.__enter__()
+            except McpError as e:
+                self.unreachable[name] = str(e).splitlines()[0][:120]
+                log.warning("MCP server %r unreachable: %s", name, self.unreachable[name])
+                del self.clients[name]
+        if not self.clients:
+            raise McpError(self._nothing_reachable())
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -90,7 +109,11 @@ class McpRouter:
             try:
                 tools = client.list_tools(refresh=refresh)
             except McpError as e:
-                log.warning("server %r unavailable, continuing without it: %s", server, e)
+                # Degrade, do not abort: losing one source should weaken the
+                # analysis, not end the run.
+                reason = str(e).splitlines()[0][:120]
+                self.unreachable[server] = reason
+                log.warning("MCP server %r unreachable, continuing without it: %s", server, reason)
                 continue
             for name, spec in tools.items():
                 qualified = f"{server}{SEPARATOR}{name}"
@@ -100,12 +123,18 @@ class McpRouter:
                     qualified, spec.description, spec.input_schema
                 )
         if not merged:
-            raise McpError(
-                f"no tools available from any of {sorted(self.clients)}. "
-                f"Are the servers running?"
-            )
+            raise McpError(self._nothing_reachable())
         self._tools = merged
         return merged
+
+    def _nothing_reachable(self) -> str:
+        detail = "; ".join(f"{n} ({self.endpoints.get(n)})" for n in self.unreachable)
+        return (
+            f"no MCP server is reachable. Unreachable: {detail or 'none published tools'}.\n"
+            f"  Start ours:  uv run sec-mcp-http\n"
+            f"  Configured:  "
+            + ", ".join(f"{n}={u}" for n, u in self.endpoints.items())
+        )
 
     def servers_available(self) -> list[str]:
         seen = {n.split(SEPARATOR, 1)[0] for n in self.list_tools()}
