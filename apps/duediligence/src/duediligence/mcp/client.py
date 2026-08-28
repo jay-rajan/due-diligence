@@ -90,8 +90,7 @@ class SecMcpClient:
         self.trace = trace or bool(os.environ.get("MCP_TRACE"))
         self._tools: dict[str, ToolSpec] | None = None
         self._client: Any = None
-        self._loop: Any = None
-        self._thread: Any = None
+        self._runner: Any = None
 
     # ── transport ────────────────────────────────────────────────────
     def _transport(self):
@@ -144,67 +143,51 @@ class SecMcpClient:
             body = body[:220] + f"... ({len(body)} chars)"
         print(f"\x1b[2m[mcp] {arrow} {method} {body}\x1b[0m")
 
-    # ── session ──────────────────────────────────────────────────────
-    # The client is synchronous but the SDK is async, so an event loop runs on
-    # a background thread and coroutines are submitted to it. That keeps ONE
-    # session -- one subprocess, one initialize handshake -- alive for the
-    # client's lifetime.
+    # ── session ────────────────────────────────────────────────────
+    # The client is synchronous but the SDK is async. asyncio.Runner (3.11+)
+    # keeps ONE event loop alive across run() calls, which is exactly what a
+    # synchronous caller over a persistent async session needs -- no thread, no
+    # run_coroutine_threadsafe.
     #
-    # Without this, every tool call spawns a fresh server and re-runs Django
-    # setup: measured at 0.4-0.8s each, which a twenty-call analysis pays
-    # twenty times over.
+    # One session matters: without it every tool call spawns a fresh server and
+    # re-runs Django setup, measured at 0.4-0.8s each, which a twenty-call
+    # analysis pays twenty times over.
 
     def __enter__(self) -> Self:
         self._open()
         return self
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
     def _open(self) -> None:
-        if self._loop is not None:
+        if self._runner is not None:
             return
-        import threading
-
         from fastmcp import Client
 
-        self._loop = asyncio.new_event_loop()
-        ready = threading.Event()
-
-        def runner():
-            asyncio.set_event_loop(self._loop)
-            self._loop.call_soon(ready.set)
-            self._loop.run_forever()
-
-        self._thread = threading.Thread(target=runner, daemon=True, name="mcp-session")
-        self._thread.start()
-        ready.wait(timeout=10)
-
+        self._runner = asyncio.Runner()
         self._client = Client(self._transport())
-        self._submit(self._client.__aenter__())  # initialize handshake happens here
-
-    def _submit(self, coro):
-        assert self._loop is not None
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=120)
+        self._runner.run(self._client.__aenter__())   # the initialize handshake
 
     def close(self) -> None:
-        if self._loop is None:
+        if self._runner is None:
             return
         try:
             if self._client is not None:
-                self._submit(self._client.__aexit__(None, None, None))
-        except Exception as e:  # noqa: BLE001 -- teardown must not mask the
-            # real error. If the session already died, closing it will fail in
-            # ways we neither care about nor can act on.
+                self._runner.run(self._client.__aexit__(None, None, None))
+        except Exception as e:  # noqa: BLE001 -- teardown must not mask the real
+            # error. If the session already died, closing it fails in ways we
+            # neither care about nor can act on.
             log.debug("error closing MCP session: %s", e)
-        self._loop.call_soon_threadsafe(self._loop.stop)
-        self._client = self._loop = self._thread = None
+        finally:
+            self._runner.close()
+            self._client = self._runner = None
 
     def _run(self, fn):
         """Run fn(client) on the shared session, opening it on first use."""
         self._open()
         try:
-            return self._submit(fn(self._client))
+            return self._runner.run(fn(self._client))
         except McpError:
             raise
         except Exception as e:  # transport, protocol, or server-side failure
