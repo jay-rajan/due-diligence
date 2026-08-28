@@ -150,9 +150,11 @@ class SecMcpClient:
         self._client = Client(self._transport())
         try:
             self._runner.run(self._client.__aenter__())   # initialize handshake
-        except Exception as e:
-            # The most likely failure now that the server is assumed running.
-            # It must read as a setup problem, not a stack trace.
+        except Exception as e:  # noqa: BLE001 -- connection failure arrives as
+            # anything from OSError to a library RuntimeError, and all of them
+            # mean the same thing to a user: the server is not there. This is
+            # the most likely failure now that the server is assumed running,
+            # so it must read as a setup problem, not a stack trace.
             self._runner.close()
             self._client = self._runner = None
             raise McpError(self._connect_hint(e)) from None
